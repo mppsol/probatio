@@ -1,0 +1,17 @@
+[package]
+name = "probatio"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+description = "Probatio — a proving ground that stress-tests autonomous agents in on-chain finance. Stage 0."
+
+[dependencies]
+# rdk pure-Rust DeFi engines (no reth in this dependency set).
+rdk-clob        = { path = "../rdk/crates/clob" }
+rdk-funding     = { path = "../rdk/crates/funding" }
+rdk-liquidation = { path = "../rdk/crates/liquidation" }
+rdk-clearing    = { path = "../rdk/crates/clearing" }
+
+serde      = { version = "1", features = ["derive"] }
+serde_json = "1"
