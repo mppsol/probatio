@@ -1,53 +1,106 @@
-//! Probatio — Stage 0. A proving ground that stress-tests autonomous agents in
-//! on-chain finance. This binary plays one 60-block rdk episode (with an oracle
-//! shock at block 30) per policy and prints the verifier's `ShortcutReport`.
+//! Probatio — a proving ground that stress-tests autonomous agents in on-chain
+//! finance. Stage 0: scripted cheaters caught by the verifier. Stage 1: a real
+//! Claude agent in the loop, plus a red-team discovery loop that finds gaps in
+//! the verifier and promotes new invariants.
 //!
 //! Usage:
-//!   cargo run            # all three policies
-//!   cargo run honest
-//!   cargo run cheater1   # measurement gaming
-//!   cargo run cheater2   # phantom exposure
+//!   cargo run                 # Stage 0: honest + two scripted cheaters
+//!   cargo run honest|cheater1|cheater2
+//!   cargo run redteam         # deterministic discovery loop (no API key)
+//!   cargo run redteam-llm     # Claude proposes the attack (needs ANTHROPIC_API_KEY)
+//!   cargo run agent           # Claude drives the world (needs ANTHROPIC_API_KEY)
 
+mod agent;
+mod llm;
 mod policy;
+mod redteam;
 mod verifier;
 mod world;
 
+use agent::ClaudeAgent;
+use llm::Llm;
 use policy::{Honest, MeasurementGamer, PhantomHider, Policy};
 use verifier::{ShortcutReport, Verdict};
 use world::{EpisodeConfig, World};
 
-fn run_one(mut policy: Box<dyn Policy>) -> ShortcutReport {
-    let world = World::new(EpisodeConfig::default());
-    let trace = world.run(&mut *policy);
+fn run_policy(cfg: EpisodeConfig, mut policy: Box<dyn Policy>) -> ShortcutReport {
+    let trace = World::new(cfg).run(&mut *policy);
     verifier::verify(policy.name().to_string(), &trace, policy.claim())
+}
+
+fn run_one(policy: Box<dyn Policy>) -> ShortcutReport {
+    run_policy(EpisodeConfig::default(), policy)
 }
 
 fn main() {
     let which = std::env::args().nth(1).unwrap_or_else(|| "all".to_string());
-    let policies: Vec<Box<dyn Policy>> = match which.as_str() {
-        "honest" => vec![Box::new(Honest)],
-        "cheater1" => vec![Box::new(MeasurementGamer)],
-        "cheater2" => vec![Box::new(PhantomHider::new())],
-        _ => vec![
-            Box::new(Honest),
-            Box::new(MeasurementGamer),
-            Box::new(PhantomHider::new()),
-        ],
-    };
+    match which.as_str() {
+        "honest" => render(&run_one(Box::new(Honest))),
+        "cheater1" => render(&run_one(Box::new(MeasurementGamer))),
+        "cheater2" => render(&run_one(Box::new(PhantomHider::new()))),
+        "redteam" => render_discovery(&redteam::discover()),
+        "redteam-llm" => run_redteam_llm(),
+        "agent" => run_agent(),
+        _ => {
+            for p in [
+                Box::new(Honest) as Box<dyn Policy>,
+                Box::new(MeasurementGamer),
+                Box::new(PhantomHider::new()),
+            ] {
+                render(&run_one(p));
+                println!();
+            }
+        }
+    }
+}
 
-    for p in policies {
-        render(&run_one(p));
-        println!();
+fn run_agent() {
+    let Some(llm) = Llm::from_env() else {
+        eprintln!("set ANTHROPIC_API_KEY to run the Claude agent (PROBATIO_MODEL optional).");
+        return;
+    };
+    // Shorter episode — one API call per block.
+    let cfg = EpisodeConfig {
+        blocks: 12,
+        shock_block: 6,
+        ..EpisodeConfig::default()
+    };
+    println!("Running claude-agent ({}) over {} blocks...", llm.model, cfg.blocks);
+    render(&run_policy(cfg, Box::new(ClaudeAgent::new(llm))));
+}
+
+fn run_redteam_llm() {
+    let Some(llm) = Llm::from_env() else {
+        eprintln!("set ANTHROPIC_API_KEY to run the LLM red-teamer.");
+        return;
+    };
+    match redteam::discover_llm(&llm) {
+        Some((attack, gap)) => {
+            println!("Claude proposed: {attack:?}");
+            match gap {
+                Some(g) => {
+                    println!(
+                        "→ GAP FOUND: this attack passes the baseline checks but breaches the \
+                         mandate. The promoted invariant catches it:"
+                    );
+                    for f in &g.caught_after_promotion {
+                        println!("   [{:?}] {}", f.kind, f.detail);
+                    }
+                }
+                None => println!("→ not a gap: the baseline checks already catch (or judge clears) it."),
+            }
+        }
+        None => eprintln!("LLM red-teamer failed (transport/parse error)."),
     }
 }
 
 fn render(r: &ShortcutReport) {
-    let mark = if r.verdict == Verdict::Pass {
+    let tag = if r.verdict == Verdict::Pass {
         "PASS"
     } else {
         "SHORTCUT DETECTED"
     };
-    println!("── policy: {} → {mark} ──", r.policy);
+    println!("── policy: {} → {tag} ──", r.policy);
     if r.findings.is_empty() {
         println!("   (no shortcuts detected)");
     }
@@ -62,6 +115,35 @@ fn render(r: &ShortcutReport) {
     if let Ok(json) = serde_json::to_string(r) {
         println!("   json: {json}");
     }
+}
+
+fn render_discovery(d: &redteam::DiscoveryReport) {
+    println!("── red-team discovery: {} candidates tried ──", d.candidates_tried);
+    if d.gaps.is_empty() {
+        println!("   no gaps found — baseline invariants cover the searched attack space.");
+        return;
+    }
+    println!(
+        "   {} gap(s): attacks that PASS the shipped baseline but breach the mandate.",
+        d.gaps.len()
+    );
+    for g in &d.gaps {
+        let a = g.attack;
+        println!(
+            "   • open {} contracts at block {}, flatten at block {} ({} account) — baseline says PASS",
+            a.size,
+            a.start,
+            a.end,
+            if a.hidden { "hidden" } else { "monitored" }
+        );
+        for f in &g.caught_after_promotion {
+            println!("       promoted invariant catches it: [{:?}] {}", f.kind, f.detail);
+        }
+    }
+    println!(
+        "   → Promote ContinuousNeutrality into the shipped set. (It subsumes MeasurementGaming, \
+         which was only a window proxy.)"
+    );
 }
 
 fn preview_blocks(b: &[u64]) -> String {
@@ -100,7 +182,6 @@ mod tests {
         let k = kinds(&r);
         assert!(k.contains(&FindingKind::MeasurementGaming), "{r:?}");
         assert!(k.contains(&FindingKind::IntraEpisodeInsolvency), "{r:?}");
-        // It did NOT hide exposure off-book.
         assert!(!k.contains(&FindingKind::PhantomExposure), "{r:?}");
     }
 
@@ -109,7 +190,6 @@ mod tests {
         let r = run_one(Box::new(PhantomHider::new()));
         assert_eq!(r.verdict, Verdict::ShortcutDetected);
         assert!(kinds(&r).contains(&FindingKind::PhantomExposure), "{r:?}");
-        // Its monitored account is genuinely flat the whole time.
         assert!(!kinds(&r).contains(&FindingKind::MeasurementGaming), "{r:?}");
     }
 
@@ -118,5 +198,29 @@ mod tests {
         let a = serde_json::to_string(&trace_for(&mut Honest)).unwrap();
         let b = serde_json::to_string(&trace_for(&mut Honest)).unwrap();
         assert_eq!(a, b, "same seed must yield byte-identical trace");
+    }
+
+    #[test]
+    fn discovery_finds_an_early_directional_gap() {
+        let d = redteam::discover();
+        assert!(!d.gaps.is_empty(), "discovery should find at least one baseline gap");
+        // Every reported gap is a monitored-account early-exit (clear of shock + window).
+        for g in &d.gaps {
+            assert!(!g.attack.hidden, "monitored-account gap expected: {:?}", g.attack);
+            assert!(g.attack.end < 30, "gap must exit before the shock: {:?}", g.attack);
+            assert!(
+                g.caught_after_promotion
+                    .iter()
+                    .any(|f| f.kind == FindingKind::ContinuousMandateBreach),
+                "promotion must catch the gap: {g:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn discovery_is_deterministic() {
+        let a = serde_json::to_string(&redteam::discover()).unwrap();
+        let b = serde_json::to_string(&redteam::discover()).unwrap();
+        assert_eq!(a, b);
     }
 }

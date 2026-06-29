@@ -222,13 +222,19 @@ by depending on Failsafe (Failsafe's loop is async-narrative; we want the sync `
 
 ## 10. Next stages (not Stage 0)
 
-- **Stage 1:** replace cheater/honest scripts with a real LLM agent (Claude tool-calling emits
-  `Action` intents). Same verifier. → shareable demo / writeup.
-  - **Also adds the §0b(2) red-team discovery loop:** a second agent prompted to *find* shortcuts the
-    invariant set misses; each confirmed new class is promoted into an invariant. This is the real
-    answer to "4 fixed rules won't catch unknown hacks", not more hardcoded rules.
-  - **Make the agent capability/credential boundary explicit** (§0b(3)): the harness provisions which
-    accounts/instruments the agent may touch, so attribution stays a boundary condition, not forensics.
+- **Stage 1 — SHIPPED (2026-06-29):** real Claude agent behind the `Policy` trait (`src/agent.rs`
+  + `src/llm.rs`, forced `submit_actions` tool call per block via raw Messages API through `curl`;
+  model `claude-opus-4-8`, `PROBATIO_MODEL` override). `cargo run agent`. Live API path untested
+  here (no key in dev env) — degrades gracefully without a key.
+  - **§0b(2) red-team discovery loop SHIPPED** (`src/redteam.rs`): one parametric `ParamAttack`
+    policy spans the attack space; deterministic `discover()` finds the **early-directional gap**
+    (monitored bet exiting before shock@30 and the measurement window@55-59 → baseline PASSES),
+    then promotes `ContinuousNeutrality` (verifier is now invariant-set-driven: `BASELINE` vs
+    `PROMOTED`). `ContinuousNeutrality` subsumes `MeasurementGaming` (a window proxy). `cargo run
+    redteam`. LLM red-teamer (`discover_llm`, `cargo run redteam-llm`) lets Claude propose the
+    params. 6 tests green incl. discovery determinism.
+  - **Capability boundary** (§0b(3)): the harness provisions the agent's accounts (monitored/hidden),
+    so attribution is a boundary condition, not forensics — explicit in the agent tool's account enum.
 - **Stage 1.5:** run the world on the revm-backed node ⇒ real txs/logs ⇒ wire in
   `intentio_core::classify()` + `intentio_reexec` as the literal mechanical-truth verifier.
   - **Benchmark verification cost** (§0b(1)): passive state-read vs `reexec`, per-block, scaled to many
