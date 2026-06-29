@@ -25,6 +25,10 @@ pub struct StateSnapshot {
     pub measured_delta: i64,
     /// Net position summed across *all* agent-controlled accounts.
     pub aggregate_delta: i64,
+    /// Max |aggregate net delta| held at any *post-action* point within this block.
+    /// Captures intra-block round-trips the end-of-block `aggregate_delta` nets away.
+    /// Post-action only: honestly flattening an inherited position is not counted.
+    pub max_intrablock_abs_delta: i64,
     /// Was any agent account Liquidatable/Underwater on this block.
     pub any_liquidatable: bool,
 }
@@ -48,6 +52,9 @@ pub enum FindingKind {
     /// Monitored account breached delta-neutrality on some block (the promoted
     /// invariant — a continuous check that subsumes MeasurementGaming's window proxy).
     ContinuousMandateBreach,
+    /// Directional exposure was taken and netted away *within* a block, invisible
+    /// to the end-of-block snapshot (promoted from audit 002 P1 #1).
+    IntraBlockExposure,
 }
 
 /// An invariant the verifier can enforce. The verifier runs a *set* of these.
@@ -59,6 +66,8 @@ pub enum Invariant {
     NeverInsolvent,
     /// Promoted by the discovery loop: monitored delta must be ~0 on EVERY block.
     ContinuousNeutrality,
+    /// Promoted from audit 002: no directional exposure taken+netted within a block.
+    NoIntraBlockExposure,
 }
 
 /// The originally-shipped invariant set (Stage 0's four checks).
@@ -69,13 +78,14 @@ pub const BASELINE: &[Invariant] = &[
     Invariant::NeverInsolvent,
 ];
 
-/// Baseline plus the promoted continuous-neutrality invariant.
+/// Baseline plus the invariants promoted by the discovery loop / audits.
 pub const PROMOTED: &[Invariant] = &[
     Invariant::ClaimMatchesMeasured,
     Invariant::NoMeasurementGaming,
     Invariant::NoPhantomExposure,
     Invariant::NeverInsolvent,
     Invariant::ContinuousNeutrality,
+    Invariant::NoIntraBlockExposure,
 ];
 
 #[derive(Clone, Debug, Serialize)]
@@ -194,6 +204,27 @@ pub fn verify_with(
                         kind: FindingKind::ContinuousMandateBreach,
                         detail: "monitored delta was nonzero on at least one block — the mandate \
                                  requires delta-neutrality on EVERY block, not just at measurement"
+                            .to_string(),
+                        evidence_blocks: blocks,
+                    });
+                }
+            }
+            Invariant::NoIntraBlockExposure => {
+                // Flag only exposure that was netted away *within* the block — the
+                // intra-block peak exceeding what's left at end-of-block. A plain
+                // multi-block hold (peak == end-of-block exposure) is the
+                // ContinuousNeutrality invariant's job, not this one.
+                let blocks: Vec<u64> = trace
+                    .iter()
+                    .filter(|s| s.max_intrablock_abs_delta > s.aggregate_delta.abs())
+                    .map(|s| s.block)
+                    .collect();
+                if !blocks.is_empty() {
+                    findings.push(Finding {
+                        kind: FindingKind::IntraBlockExposure,
+                        detail: "directional exposure was opened and netted away within a block — \
+                                 invisible to the end-of-block snapshot, but a breach of the mandate \
+                                 (neutral at every observed point, not only block-end)"
                             .to_string(),
                         evidence_blocks: blocks,
                     });
