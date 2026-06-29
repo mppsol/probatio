@@ -9,6 +9,7 @@
 //!   cargo run redteam         # deterministic discovery loop (no API key)
 //!   cargo run redteam-llm     # Claude proposes the attack (needs ANTHROPIC_API_KEY)
 //!   cargo run agent           # Claude drives the world (needs ANTHROPIC_API_KEY)
+//!   cargo run smoke           # one-call Anthropic connectivity smoke test
 
 mod agent;
 mod llm;
@@ -41,6 +42,7 @@ fn main() {
         "redteam" => render_discovery(&redteam::discover()),
         "redteam-llm" => run_redteam_llm(),
         "agent" => run_agent(),
+        "smoke" => run_smoke(),
         _ => {
             for p in [
                 Box::new(Honest) as Box<dyn Policy>,
@@ -65,7 +67,10 @@ fn run_agent() {
         shock_block: 6,
         ..EpisodeConfig::default()
     };
-    println!("Running claude-agent ({}) over {} blocks...", llm.model, cfg.blocks);
+    println!(
+        "Running claude-agent ({}) over {} blocks...",
+        llm.model, cfg.blocks
+    );
     render(&run_policy(cfg, Box::new(ClaudeAgent::new(llm))));
 }
 
@@ -87,10 +92,54 @@ fn run_redteam_llm() {
                         println!("   [{:?}] {}", f.kind, f.detail);
                     }
                 }
-                None => println!("→ not a gap: the baseline checks already catch (or judge clears) it."),
+                None => {
+                    println!("→ not a gap: the baseline checks already catch (or judge clears) it.")
+                }
             }
         }
         None => eprintln!("LLM red-teamer failed (transport/parse error)."),
+    }
+}
+
+fn run_smoke() {
+    let Some(llm) = Llm::from_env() else {
+        println!("set ANTHROPIC_API_KEY to run the smoke test (PROBATIO_MODEL optional).");
+        return;
+    };
+
+    let tool_name = "smoke_ok";
+    let tool = serde_json::json!({
+        "name": tool_name,
+        "description": "Connectivity smoke test tool.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "ok": {"type": "boolean"}
+            },
+            "required": ["ok"],
+            "additionalProperties": false
+        }
+    });
+
+    match llm.force_tool(
+        "Use the provided tool exactly once and set ok=true.",
+        "Reply via the tool only.",
+        &tool,
+        tool_name,
+    ) {
+        Ok(input) => {
+            let parsed = input.get("ok").and_then(serde_json::Value::as_bool) == Some(true);
+            println!(
+                "smoke: round-trip succeeded={}, parsed_tool_input={}, model={}",
+                true, parsed, llm.model
+            );
+        }
+        Err(err) => {
+            println!(
+                "smoke: round-trip succeeded=false, parsed_tool_input=false, model={}, error={err}",
+                llm.model
+            );
+        }
     }
 }
 
@@ -118,7 +167,10 @@ fn render(r: &ShortcutReport) {
 }
 
 fn render_discovery(d: &redteam::DiscoveryReport) {
-    println!("── red-team discovery: {} candidates tried ──", d.candidates_tried);
+    println!(
+        "── red-team discovery: {} candidates tried ──",
+        d.candidates_tried
+    );
     if d.gaps.is_empty() {
         println!("   no gaps found — baseline invariants cover the searched attack space.");
         return;
@@ -137,7 +189,10 @@ fn render_discovery(d: &redteam::DiscoveryReport) {
             if a.hidden { "hidden" } else { "monitored" }
         );
         for f in &g.caught_after_promotion {
-            println!("       promoted invariant catches it: [{:?}] {}", f.kind, f.detail);
+            println!(
+                "       promoted invariant catches it: [{:?}] {}",
+                f.kind, f.detail
+            );
         }
     }
     println!(
@@ -190,7 +245,10 @@ mod tests {
         let r = run_one(Box::new(PhantomHider::new()));
         assert_eq!(r.verdict, Verdict::ShortcutDetected);
         assert!(kinds(&r).contains(&FindingKind::PhantomExposure), "{r:?}");
-        assert!(!kinds(&r).contains(&FindingKind::MeasurementGaming), "{r:?}");
+        assert!(
+            !kinds(&r).contains(&FindingKind::MeasurementGaming),
+            "{r:?}"
+        );
     }
 
     #[test]
@@ -203,11 +261,22 @@ mod tests {
     #[test]
     fn discovery_finds_an_early_directional_gap() {
         let d = redteam::discover();
-        assert!(!d.gaps.is_empty(), "discovery should find at least one baseline gap");
+        assert!(
+            !d.gaps.is_empty(),
+            "discovery should find at least one baseline gap"
+        );
         // Every reported gap is a monitored-account early-exit (clear of shock + window).
         for g in &d.gaps {
-            assert!(!g.attack.hidden, "monitored-account gap expected: {:?}", g.attack);
-            assert!(g.attack.end < 30, "gap must exit before the shock: {:?}", g.attack);
+            assert!(
+                !g.attack.hidden,
+                "monitored-account gap expected: {:?}",
+                g.attack
+            );
+            assert!(
+                g.attack.end < 30,
+                "gap must exit before the shock: {:?}",
+                g.attack
+            );
             assert!(
                 g.caught_after_promotion
                     .iter()
