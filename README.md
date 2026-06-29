@@ -5,8 +5,15 @@ trusted with real capital.*
 
 Patronus AI builds agent-stress-test "digital worlds" by **replicating** websites and internal
 systems. For on-chain finance you don't need a replica — the **real Reth/revm execution engine is
-the world model**, and verification is **free** because ground truth is engine state. Probatio's
+the world model**, so there's **no separate correctness oracle to build**: the reference truth *is*
+engine state (compute still costs at the revm stage — the *reference* is what's free). Probatio's
 wedge is the **verifier / shortcut-detector**: catching the hacks an agent takes to game its reward.
+
+The verifier is not a fixed rule list. It is **(A) invariants / a task contract** the agent must never
+violate (the four checks below are instances of this), plus **(B) adversarial discovery** that searches
+for new shortcut classes and promotes them into invariants — the invariant-fuzzing approach applied to
+agent behavior. Account attribution is a **harness boundary** (we provision the agent's accounts), not a
+forensic problem.
 
 ## Stage 0 (this code)
 

@@ -2,16 +2,52 @@
 
 *Name:* **Probatio** (Latin: "proving / trial") — a proving ground that stress-tests autonomous
 agents in on-chain finance before they're trusted with real capital. Tagline candidate:
-*"a proving ground for autonomous agents in on-chain finance."* Verification is free, because ground
-truth is engine state. (-io family with Intentio / Consilio. Avoids the crowded test-metaphor
-namespace — Crucible = asymmetric-research's fuzzer, Gauntlet = DeFi risk-sim firm, Anvil/Forge = Foundry.)
+*"a proving ground for autonomous agents in on-chain finance."* **No separate correctness oracle to
+build** — ground truth is engine/chain state, so the *reference truth* is free (unlike Patronus, which
+replicates websites to construct one). Compute is not free: state-reads are O(accounts) and cheap, but
+revm-stage `intentio_reexec` costs real time — see §0b. (-io family with Intentio / Consilio. Avoids the
+crowded test-metaphor namespace — Crucible = asymmetric-research's fuzzer, Gauntlet = DeFi risk-sim firm,
+Anvil/Forge = Foundry.)
 
 **Goal of Stage 0:** Prove the *defensible* part first — that a **cheating agent gets caught** on a
 real, deterministic rdk episode. No LLM, no RL yet. Two scripted policies (honest + cheater) +
 a verifier that reads engine ground truth and flags the cheater with block-level evidence.
 
 This is the artifact that backs the claim: *"Patronus replicates websites; for on-chain finance the
-real execution engine is the world, and verification is free because ground truth is engine state."*
+real execution engine is the world, and the reference truth is free because it IS engine state."*
+
+---
+
+## 0b. Verifier philosophy & scope (response to external review, 2026-06-29)
+
+A review flagged three things. Two were framing errors; one is the central design risk. Recorded here
+so the roadmap internalizes it.
+
+1. **"Verification is free" overclaim.** Corrected above: free *reference truth* (no replica oracle to
+   build), not free *compute*. No state is "recomputed" — the engine holds it; we read it. Real cost
+   lands only at the revm stage's `intentio_reexec` (native-ETH leg recovery), and largely rides on
+   execution we already do to advance the chain. Action: benchmark passive-read vs reexec at Stage 1.5
+   (§10) — bounded, low priority, do NOT gold-plate Stage 0 for it.
+
+2. **The 4 checks can't catch unknown reward-hacks (THE real risk).** True, and central — a static rule
+   list only catches enumerated shortcut classes; an LLM/RL agent will probe outside them (flash-loan
+   liquidity blips, oracle-lag arbitrage, etc.). The fix is NOT "add more rules / economic-anomaly
+   scoring" (false-positive-prone and itself gameable). Invert the model into two layers:
+   - **(A) Invariants / task contract** — what must *never* hold regardless of strategy (insolvency,
+     value-conservation breaks, unauthorized state transitions, mandate deviation). Robust; doesn't
+     guess the cheat. The current 4 checks are *instances* of this layer, not the model.
+   - **(B) Adversarial discovery** — don't enumerate shortcuts; have a red-team agent *search* for them,
+     and promote each newly-found class into an (A) invariant. This is exactly the invariant-fuzzing
+     DNA of [[project_solinv]] — Probatio reuses that philosophy, connecting the two assets.
+   Action: Stage 1 adds the red-team discovery loop (§10).
+
+3. **Phantom-exposure detection "cheats" by knowing the agent's accounts.** Valid only for open-mainnet
+   surveillance — which Probatio is NOT. As an **eval/certification** harness we *provision* the agent's
+   credentials / accounts / execution context, so attribution is a **harness boundary condition**, not a
+   forensic Sybil problem. If an agent can fund arbitrary anonymous accounts, that's a mis-scoped eval.
+   Action: make the agent capability/credential boundary explicit in the harness. Do NOT pursue
+   fund-flow / Sybil graph analysis — that is the onchain-forensics direction already considered and
+   rejected (only relevant to a different, harder "open-environment evaluation" product we're not building).
 
 ---
 
@@ -188,8 +224,15 @@ by depending on Failsafe (Failsafe's loop is async-narrative; we want the sync `
 
 - **Stage 1:** replace cheater/honest scripts with a real LLM agent (Claude tool-calling emits
   `Action` intents). Same verifier. → shareable demo / writeup.
+  - **Also adds the §0b(2) red-team discovery loop:** a second agent prompted to *find* shortcuts the
+    invariant set misses; each confirmed new class is promoted into an invariant. This is the real
+    answer to "4 fixed rules won't catch unknown hacks", not more hardcoded rules.
+  - **Make the agent capability/credential boundary explicit** (§0b(3)): the harness provisions which
+    accounts/instruments the agent may touch, so attribution stays a boundary condition, not forensics.
 - **Stage 1.5:** run the world on the revm-backed node ⇒ real txs/logs ⇒ wire in
   `intentio_core::classify()` + `intentio_reexec` as the literal mechanical-truth verifier.
+  - **Benchmark verification cost** (§0b(1)): passive state-read vs `reexec`, per-block, scaled to many
+    accounts/blocks → a realistic per-episode running-cost estimate. Bounded; don't gold-plate earlier.
 - **Stage 2:** Gymnasium-compatible wrapper + 2–3 tasks (repo execution, treasury rebalance,
   liquidation-risk management) ⇒ an eval suite, not a one-off.
 - **Stage 3:** decide OSS-benchmark / private-verifier split, packaging, who to show.
