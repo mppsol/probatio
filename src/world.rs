@@ -7,10 +7,10 @@
 //! is no RNG and no wallclock, so the same config + policy yields a
 //! byte-identical trace.
 
-use rdk_clearing::{apply_fill, free_collateral, Account};
+use rdk_clearing::{Account, apply_fill, free_collateral};
 use rdk_clob::{AccountId, Book, Order, OrderId, OrderType, Price, Qty, Side};
 use rdk_funding::{MarkPrice, Notional, PositionSize};
-use rdk_liquidation::{margin_health, AccountSnapshot, LiquidationParams, MarginHealth};
+use rdk_liquidation::{AccountSnapshot, LiquidationParams, MarginHealth, margin_health};
 
 use crate::policy::{Action, AgentAccountRef, Observation, Policy};
 use crate::verifier::StateSnapshot;

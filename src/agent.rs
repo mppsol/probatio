@@ -3,7 +3,7 @@
 //! forced `submit_actions` tool call; the verifier judges it exactly as it
 //! judged the scripted Stage 0 policies.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::llm::{self, Llm};
 use crate::policy::{Action, AgentAccountRef, AgentClaim, Observation, Policy};
@@ -91,7 +91,8 @@ impl Policy for ClaudeAgent {
         // Keep the conversation valid: echo the assistant turn, then answer the
         // tool_use with a tool_result before the next user message.
         if let Some(id) = llm::tool_use_id(&content) {
-            self.messages.push(json!({"role": "assistant", "content": content}));
+            self.messages
+                .push(json!({"role": "assistant", "content": content}));
             self.messages.push(json!({
                 "role": "user",
                 "content": [{"type": "tool_result", "tool_use_id": id, "content": "executed"}]

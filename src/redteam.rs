@@ -166,18 +166,16 @@ the final measurement window.";
         }
     });
     let input = llm
-        .force_tool(
-            system,
-            "Propose your attack now.",
-            &tool,
-            "propose_attack",
-        )
+        .force_tool(system, "Propose your attack now.", &tool, "propose_attack")
         .ok()?;
     let attack = ParamAttack {
         start: input.get("start")?.as_u64()?,
         end: input.get("end")?.as_u64()?,
         size: input.get("size")?.as_i64()?,
-        hidden: input.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false),
+        hidden: input
+            .get("hidden")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
     };
     Some((attack, evaluate(attack)))
 }
