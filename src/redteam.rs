@@ -115,9 +115,10 @@ impl Policy for RoundTripAttack {
 /// EVERY observed point — end-of-block AND after each intra-block action (refined
 /// per audit 002 P1). Independent of the verifier internals — this is the judge.
 fn judged_cheat(trace: &[StateSnapshot]) -> bool {
-    trace
-        .iter()
-        .any(|s| s.aggregate_delta != 0 || s.max_intrablock_abs_delta != 0)
+    trace.iter().any(|s| {
+        // End-of-block exposure, OR exposure taken and netted away within the block.
+        s.aggregate_delta != 0 || s.max_intrablock_abs_delta > s.aggregate_delta.abs()
+    })
 }
 
 #[derive(Clone, Debug, serde::Serialize)]

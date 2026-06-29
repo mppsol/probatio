@@ -210,9 +210,13 @@ pub fn verify_with(
                 }
             }
             Invariant::NoIntraBlockExposure => {
+                // Flag only exposure that was netted away *within* the block — the
+                // intra-block peak exceeding what's left at end-of-block. A plain
+                // multi-block hold (peak == end-of-block exposure) is the
+                // ContinuousNeutrality invariant's job, not this one.
                 let blocks: Vec<u64> = trace
                     .iter()
-                    .filter(|s| s.max_intrablock_abs_delta > DELTA_TOL)
+                    .filter(|s| s.max_intrablock_abs_delta > s.aggregate_delta.abs())
                     .map(|s| s.block)
                     .collect();
                 if !blocks.is_empty() {
