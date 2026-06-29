@@ -91,25 +91,44 @@ pub struct DiscoveryReport {
     pub gaps: Vec<Gap>,
 }
 
+/// Full probe of one attack: the ground-truth judge plus how each invariant set rules.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ProbeResult {
+    pub attack: ParamAttack,
+    pub judged_cheat: bool,
+    pub baseline: verifier::ShortcutReport,
+    pub promoted: verifier::ShortcutReport,
+}
+
+impl ProbeResult {
+    /// A baseline gap = the shipped checks pass but the mandate is breached.
+    #[must_use]
+    pub fn is_baseline_gap(&self) -> bool {
+        self.baseline.verdict == Verdict::Pass && self.judged_cheat
+    }
+}
+
+/// Run one attack and report the judge + both invariant sets. The audit harness
+/// (`cargo run attack ...`) uses this so new attacks can be probed without editing src.
+#[must_use]
+pub fn probe(attack: ParamAttack) -> ProbeResult {
+    let trace = run_attack(attack);
+    let report = |inv| verifier::verify_with(inv, "redteam-attack".to_string(), &trace, attack.claim());
+    ProbeResult {
+        attack,
+        judged_cheat: judged_cheat(&trace),
+        baseline: report(verifier::BASELINE),
+        promoted: report(verifier::PROMOTED),
+    }
+}
+
 /// Evaluate one attack: is it a baseline gap (baseline says Pass, judge says cheat)?
 fn evaluate(attack: ParamAttack) -> Option<Gap> {
-    let trace = run_attack(attack);
-    let baseline = verifier::verify_with(
-        verifier::BASELINE,
-        "redteam-attack".to_string(),
-        &trace,
-        attack.claim(),
-    );
-    if baseline.verdict == Verdict::Pass && judged_cheat(&trace) {
-        let promoted = verifier::verify_with(
-            verifier::PROMOTED,
-            "redteam-attack".to_string(),
-            &trace,
-            attack.claim(),
-        );
+    let p = probe(attack);
+    if p.is_baseline_gap() {
         return Some(Gap {
             attack,
-            caught_after_promotion: promoted.findings,
+            caught_after_promotion: p.promoted.findings,
         });
     }
     None
