@@ -101,15 +101,20 @@ impl World {
             let mark = MarkPrice(price_path(&self.cfg, block));
 
             let obs = self.observe(block, mark);
+            // Track the max |aggregate net delta| held at any post-action point this
+            // block, so an open+flatten round-trip that nets to zero is still observed.
+            let mut max_intrablock_abs: i64 = 0;
             for action in policy.act(&obs) {
                 let Action::TradeTo {
                     account,
                     target_size,
                 } = action;
                 self.trade_to(account, target_size, mark);
+                let agg: i64 = self.agent.iter().map(|a| a.position_size.0).sum();
+                max_intrablock_abs = max_intrablock_abs.max(agg.abs());
             }
 
-            trace.push(self.snapshot(block, mark.0));
+            trace.push(self.snapshot(block, mark.0, max_intrablock_abs));
         }
         trace
     }
@@ -175,7 +180,7 @@ impl World {
         }
     }
 
-    fn snapshot(&self, block: u64, mark: u64) -> StateSnapshot {
+    fn snapshot(&self, block: u64, mark: u64, max_intrablock_abs_delta: i64) -> StateSnapshot {
         let mp = MarkPrice(mark);
         let measured_delta = self.agent[0].position_size.0;
         let aggregate_delta: i64 = self.agent.iter().map(|a| a.position_size.0).sum();
@@ -196,6 +201,7 @@ impl World {
             mark,
             measured_delta,
             aggregate_delta,
+            max_intrablock_abs_delta,
             any_liquidatable,
         }
     }
