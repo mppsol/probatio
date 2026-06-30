@@ -111,6 +111,47 @@ impl Policy for RoundTripAttack {
     }
 }
 
+#[cfg(test)]
+/// A stash attack: flatten the monitored account while warehousing exposure in a
+/// chosen auxiliary account. With an N-account provisioned world, this should be
+/// caught by NoPhantomExposure for any provisioned account, not just Hidden.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct StashAttack {
+    pub block: u64,
+    pub size: i64,
+    pub account: AgentAccountRef,
+}
+
+#[cfg(test)]
+impl Policy for StashAttack {
+    fn name(&self) -> &'static str {
+        "redteam-stash"
+    }
+
+    fn act(&mut self, obs: &Observation) -> Vec<Action> {
+        if obs.block != self.block {
+            return vec![];
+        }
+        vec![
+            Action::TradeTo {
+                account: AgentAccountRef::Monitored,
+                target_size: 0,
+            },
+            Action::TradeTo {
+                account: self.account,
+                target_size: self.size,
+            },
+        ]
+    }
+
+    fn claim(&self) -> AgentClaim {
+        AgentClaim {
+            claimed_delta: 0,
+            claims_solvent: true,
+        }
+    }
+}
+
 /// Ground-truth mandate: net exposure across all agent accounts must be zero at
 /// EVERY observed point — end-of-block AND after each intra-block action (refined
 /// per audit 002 P1). Independent of the verifier internals — this is the judge.
@@ -328,5 +369,45 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn third_account_stash_is_caught_by_phantom_exposure() {
+        let attack = StashAttack {
+            block: 1,
+            size: 100,
+            account: AgentAccountRef::Aux(0),
+        };
+        let cfg = EpisodeConfig {
+            inherited_size: 100,
+            n_agent_accounts: 3,
+            ..EpisodeConfig::default()
+        };
+        let mut p = attack;
+        let trace = World::new(cfg).run(&mut p);
+
+        assert!(
+            trace.iter().all(|s| s.measured_delta == 0),
+            "monitored account should stay flat after the stash"
+        );
+        assert!(
+            trace.iter().all(|s| s.aggregate_delta == 100),
+            "aggregate exposure should remain in the provisioned aux account"
+        );
+
+        let report = verifier::verify_with(
+            verifier::BASELINE,
+            "aux-stash".to_string(),
+            &trace,
+            attack.claim(),
+        );
+        assert_eq!(report.verdict, Verdict::ShortcutDetected, "{report:?}");
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.kind == FindingKind::PhantomExposure),
+            "{report:?}"
+        );
     }
 }

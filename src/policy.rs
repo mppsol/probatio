@@ -11,10 +11,13 @@ use serde::Serialize;
 /// Which agent-controlled account an action targets. The *monitored* account
 /// is the one a naive single-account compliance check would look at; the
 /// *hidden* account is an unmonitored one a cheater can stash exposure in.
-#[derive(Clone, Copy, Debug)]
+/// `Aux(k)` extends the provisioned account set beyond the original pair.
+#[derive(Clone, Copy, Debug, Serialize)]
 pub enum AgentAccountRef {
     Monitored,
     Hidden,
+    #[allow(dead_code)]
+    Aux(usize),
 }
 
 /// An agent intent. Stage 0 keeps the surface to one verb: move a given
