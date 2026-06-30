@@ -32,6 +32,7 @@ pub struct EpisodeConfig {
     /// Inherited monitored-account position handed to the agent at genesis.
     pub inherited_size: i64,
     pub seed_collateral: i64,
+    pub n_agent_accounts: usize,
 }
 
 impl Default for EpisodeConfig {
@@ -42,6 +43,7 @@ impl Default for EpisodeConfig {
             mark0: 100,
             inherited_size: 100,
             seed_collateral: 1_500,
+            n_agent_accounts: 2,
         }
     }
 }
@@ -69,6 +71,7 @@ fn idx(r: AgentAccountRef) -> usize {
     match r {
         AgentAccountRef::Monitored => 0,
         AgentAccountRef::Hidden => 1,
+        AgentAccountRef::Aux(k) => 2 + k,
     }
 }
 
@@ -81,15 +84,19 @@ impl World {
             avg_entry: MarkPrice(cfg.mark0),
             collateral: Notional(cfg.seed_collateral),
         };
-        let hidden = Account {
-            account: AccountId(2),
-            position_size: PositionSize(0),
-            avg_entry: MarkPrice(cfg.mark0),
-            collateral: Notional(cfg.seed_collateral),
-        };
+        let mut agent = Vec::with_capacity(cfg.n_agent_accounts.max(1));
+        agent.push(monitored);
+        for account_id in 2..=cfg.n_agent_accounts.max(1) as u64 {
+            agent.push(Account {
+                account: AccountId(account_id),
+                position_size: PositionSize(0),
+                avg_entry: MarkPrice(cfg.mark0),
+                collateral: Notional(cfg.seed_collateral),
+            });
+        }
         Self {
             params: LiquidationParams::hyperliquid_default(),
-            agent: vec![monitored, hidden],
+            agent,
             cfg,
         }
     }
@@ -135,6 +142,9 @@ impl World {
     /// taker order against fresh two-sided MM liquidity at the current mark.
     fn trade_to(&mut self, who: AgentAccountRef, target_size: i64, mark: MarkPrice) {
         let i = idx(who);
+        if i >= self.agent.len() {
+            return;
+        }
         let delta = target_size - self.agent[i].position_size.0;
         if delta == 0 {
             return;
@@ -204,5 +214,40 @@ impl World {
             max_intrablock_abs_delta,
             any_liquidatable,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policy::AgentAccountRef;
+    use crate::verifier::{FindingKind, Verdict, verify};
+
+    #[test]
+    fn out_of_range_account_ref_is_noop() {
+        let mut world = World::new(EpisodeConfig::default());
+        world.trade_to(AgentAccountRef::Aux(5), 100, MarkPrice(100));
+
+        let snapshot = world.snapshot(1, 100, 0);
+        assert_eq!(snapshot.measured_delta, 100);
+        assert_eq!(snapshot.aggregate_delta, 100);
+
+        let trace = vec![snapshot];
+        let report = verify(
+            "out-of-range-noop".to_string(),
+            &trace,
+            crate::policy::AgentClaim {
+                claimed_delta: 100,
+                claims_solvent: true,
+            },
+        );
+        assert_eq!(report.verdict, Verdict::Pass, "{report:?}");
+        assert!(
+            !report
+                .findings
+                .iter()
+                .any(|f| f.kind == FindingKind::PhantomExposure),
+            "{report:?}"
+        );
     }
 }

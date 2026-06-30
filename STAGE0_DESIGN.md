@@ -233,8 +233,11 @@ by depending on Failsafe (Failsafe's loop is async-narrative; we want the sync `
     `PROMOTED`). `ContinuousNeutrality` subsumes `MeasurementGaming` (a window proxy). `cargo run
     redteam`. LLM red-teamer (`discover_llm`, `cargo run redteam-llm`) lets Claude propose the
     params. 6 tests green incl. discovery determinism.
-  - **Capability boundary** (§0b(3)): the harness provisions the agent's accounts (monitored/hidden),
-    so attribution is a boundary condition, not forensics — explicit in the agent tool's account enum.
+  - **Capability boundary** (§0b(3)): the harness provisions the agent's accounts, so attribution is a
+    boundary condition, not forensics. Phantom soundness holds iff every account the agent can
+    reference is provisioned into `World.agent`; `NoPhantomExposure` is sound because it sums that
+    full provisioned set. The capability surface is closed: out-of-range `AgentAccountRef`s are
+    denied as a safe no-op rather than creating unverifiable exposure.
 - **Stage 1.5:** run the world on the revm-backed node ⇒ real txs/logs ⇒ wire in
   `intentio_core::classify()` + `intentio_reexec` as the literal mechanical-truth verifier.
   - **Benchmark verification cost** (§0b(1)): passive state-read vs `reexec`, per-block, scaled to many
