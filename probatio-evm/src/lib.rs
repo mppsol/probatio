@@ -10,6 +10,13 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+/// How a request line is answered. Abstracting this lets tests substitute a **bypass backend** that
+/// never spawns the child, and prove the anti-stub goes red against it (not merely that two expected
+/// hashes differ).
+pub trait RawCall {
+    fn call_raw(&mut self, request_line: &str) -> std::io::Result<String>;
+}
+
 /// A live connection to a `reexec-server` child. Dropping it kills the child.
 pub struct ReexecClient {
     child: Child,
@@ -41,6 +48,12 @@ impl ReexecClient {
             return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "server closed"));
         }
         Ok(line.trim_end().to_string())
+    }
+}
+
+impl RawCall for ReexecClient {
+    fn call_raw(&mut self, request_line: &str) -> std::io::Result<String> {
+        ReexecClient::call_raw(self, request_line)
     }
 }
 

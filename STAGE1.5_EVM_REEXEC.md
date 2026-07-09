@@ -72,7 +72,8 @@ achieved by:
   `.with_nonce(..)` / `.with_storage(..)`; `TxRequest::call(caller, to, value, gas)` + `.with_input(..)` /
   `.with_kind(..)`.
 - Migrate intentio's existing literal construction sites to the builder (a mechanical edit **inside
-  intentio-reexec**, no semantic change). DoD #1 = the 11 tests stay green with identical `NativeLeg` output.
+  intentio-reexec**, no semantic change). DoD #1 = the original tests stay green (4 pre-existing; 5 total
+  incl. the new `execute` test) with identical `NativeLeg` output.
 
 Required changes:
 1. `AccountState` += `nonce: u64`, `storage` map; `#[non_exhaustive]` + builder (above).
@@ -166,8 +167,8 @@ The moat proof (C) is **entirely offline**. No RPC is paid until A–C pass and 
 
 ## 9. Definition of Done (Stage 1.5, excl. D)
 
-1. `execute()` substrate added; `recover_native_eth_legs` re-expressed on top of it; intentio's 11 tests green
-   (no regression).
+1. `execute()` substrate added; `recover_native_eth_legs` re-expressed on top of it; intentio's original
+   tests green (4 pre-existing + 1 new `execute` test = 5 total, no regression, identical NativeLeg output).
 2. `probatio-evm` reconstructs StateSnapshot from **post-state storage** via a `VenueDecoder`, over the
    stdio-JSON process boundary (§4).
 3. Verifier verdicts + evidence_slots **identical across `ref` and `evm` backends** for every Stage-0 policy,

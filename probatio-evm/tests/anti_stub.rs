@@ -10,7 +10,7 @@
 
 use std::process::Command;
 
-use probatio_evm::{decode_storage_slot, normalize_hex, ReexecClient};
+use probatio_evm::{decode_storage_slot, normalize_hex, RawCall, ReexecClient};
 use tiny_keccak::{Hasher, Keccak};
 
 const CONTRACT: &str = "0x0000000000000000000000000000000000001000";
@@ -62,6 +62,31 @@ fn varied_request(caller_byte: u8) -> String {
     canonical.trim().replace(from, &to).replacen("\"req_id\":\"1\"", "\"req_id\":\"9\"", 1)
 }
 
+/// The anti-stub check, parameterized over the backend: send the `caller_byte` request and return
+/// whether the decoded `storage[0]` equals `keccak(word32(caller))`. This is exactly the property a
+/// real re-execution satisfies and a child-bypass cannot.
+fn tracks_input<B: RawCall>(backend: &mut B, caller_byte: u8) -> bool {
+    let resp = match backend.call_raw(&varied_request(caller_byte)) {
+        Ok(r) => r,
+        Err(_) => return false,
+    };
+    match decode_storage_slot(&resp, CONTRACT, "0x0") {
+        Some(v) => normalize_hex(&v) == expected_slot_for_caller(addr20(caller_byte)),
+        None => false,
+    }
+}
+
+/// A bypass mutant: NEVER spawns the child. It replays a fixed canned line (the canonical golden),
+/// modeling the most plausible "skip re-execution" shortcut.
+struct GoldenReplayBypass {
+    golden: String,
+}
+impl RawCall for GoldenReplayBypass {
+    fn call_raw(&mut self, _request_line: &str) -> std::io::Result<String> {
+        Ok(self.golden.clone())
+    }
+}
+
 #[test]
 fn anti_stub_live_roundtrip_matches_golden_and_tracks_input() {
     let bin = server_bin();
@@ -77,23 +102,29 @@ fn anti_stub_live_roundtrip_matches_golden_and_tracks_input() {
     let canon_val = decode_storage_slot(&live, CONTRACT, "0x0").expect("slot present");
     assert_eq!(normalize_hex(&canon_val), expected_slot_for_caller(addr20(0x11)));
 
-    // (2) Varied caller (0x22..): storage[0] must track the freshly-sent input.
-    let varied = varied_request(0x22);
-    let live2 = client.call_raw(&varied).expect("round-trip varied");
-    let varied_val = decode_storage_slot(&live2, CONTRACT, "0x0").expect("slot present (varied)");
-    let expected_varied = expected_slot_for_caller(addr20(0x22));
-    assert_eq!(
-        normalize_hex(&varied_val),
-        expected_varied,
-        "varied-caller storage[0] must equal keccak(word32(caller)) from the LIVE execution"
+    // (2) Varied caller (0x22..): the REAL client tracks the freshly-sent input.
+    assert!(
+        tracks_input(&mut client, 0x22),
+        "real client must track live input (storage[0] == keccak(word32(caller)))"
     );
+}
 
-    // (3) Bypass detection: a backend that replays the fixed canonical golden value would return the
-    // 0x11 hash for the 0x22 caller — i.e. it FAILS the varied check. Assert the two differ, proving
-    // the anti-stub goes red under a golden-replay bypass.
-    assert_ne!(
-        expected_slot_for_caller(addr20(0x11)),
-        expected_varied,
-        "a fixed-golden bypass must diverge on varied input (anti-stub would be toothless otherwise)"
+/// Exercise an ACTUAL bypass path (no child call) and prove the anti-stub goes RED against it: the
+/// same `tracks_input` check that passes for the real client must FAIL for the golden-replay mutant.
+#[test]
+fn bypass_mutant_that_never_calls_child_goes_red() {
+    let golden = include_str!("fixtures/keccak-slot.golden.json").trim().to_string();
+    let mut bypass = GoldenReplayBypass { golden };
+
+    // The mutant replays the 0x11 golden, so for a 0x22 caller storage[0] no longer matches
+    // keccak(word32(0x22)) → the check FAILS. This is the "red" the DoD requires, actually run.
+    assert!(
+        !tracks_input(&mut bypass, 0x22),
+        "a child-bypass mutant MUST fail the varied-input anti-stub check"
+    );
+    // Sanity: it only appears correct for the exact input it replays.
+    assert!(
+        tracks_input(&mut bypass, 0x11),
+        "sanity: the mutant matches only the replayed (0x11) input"
     );
 }

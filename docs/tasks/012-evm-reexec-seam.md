@@ -11,7 +11,7 @@ IN:
 1. **Grow the intentio-reexec contract** (per design §3, behavior-preserving):
    - `AccountState` += `nonce: u64`, `storage` map; `#[non_exhaustive]`; builder `eoa()/with_nonce()/with_storage()`.
    - `TxRequest` += `input: Vec<u8>`, tx-kind (Call/Create); `#[non_exhaustive]`; builder `call()/with_input()/with_kind()`.
-   - Migrate intentio-reexec's own construction sites to builders. **Its 11 tests stay green, identical NativeLeg output.**
+   - Migrate intentio-reexec's own construction sites to builders. **Its original tests stay green (4 pre-existing + 1 new = 5 total), identical NativeLeg output.**
 2. **`execute(prestate, tx) -> ExecResult`** (design §2) via revm-38 `transact()`/`replay()` + existing inspector
    (inspector only for optional `inner_transfers`). Convert `EvmState` → plain data at the boundary; **no revm
    types leak**.
@@ -67,7 +67,7 @@ Protocol: one JSON object per line (request), one per line (response); server is
 
 ## Definition of Done (Gate A)
 
-- [ ] intentio-reexec grown per §3; its 11 tests green, NativeLeg output byte-identical (no-regression proof).
+- [ ] intentio-reexec grown per §3; its original tests green (4 pre-existing + 1 new = 5 total), NativeLeg output byte-identical (no-regression proof).
 - [ ] `execute()` returns **bounded** post-state storage (written ∪ return_slots, never full dump) for a stateful
       call; `EvmState`→plain, no revm types at boundary.
 - [ ] `reexec-server` speaks the frozen schema (incl. `req_id`, `return_slots`, `code_hex`-only-if-changed).
