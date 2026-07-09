@@ -231,9 +231,22 @@ impl EpisodeDriver {
         )
     }
 
-    /// Run the Honest episode against the given per-block mark sequence; return reconstructed snapshots.
-    pub fn run_honest(&mut self, marks: &[u64]) -> Vec<RefSnap> {
-        // seed: monitored inherits +100 @ avg 100 / collat 1500; aux flat @ collat 1500 (mark0=100).
+    fn aggregate(&self) -> i64 {
+        (self.pos(self.monitored).0 + self.pos(self.aux).0) as i64
+    }
+    fn addr_for(&self, account_id: u64) -> [u8; 20] {
+        match account_id {
+            1 => self.monitored,
+            2 => self.aux,
+            other => panic!("unprovisioned account {other}"),
+        }
+    }
+
+    /// Replay a recorded action trace (from the golden) against the perp and reconstruct the snapshot
+    /// sequence purely from decoded EVM state. No policy logic is re-encoded here — the actions come
+    /// from probatio's real policy via `dump-episode`. `actions` is block-aligned (one Vec per mark).
+    pub fn run_replay(&mut self, marks: &[u64], actions: &[Vec<RecordedAction>]) -> Vec<RefSnap> {
+        // seed provisioned accounts: monitored inherits +100 @ avg 100; hidden flat; both collat 1500.
         let mut rid = 0u64;
         rid += 1;
         self.call(rid, self.monitored, &calldata3(SEL_SEED, 100, 100, 1500));
@@ -242,32 +255,47 @@ impl EpisodeDriver {
 
         let mut out = Vec::with_capacity(marks.len());
         for (i, &mark) in marks.iter().enumerate() {
-            let block = (i + 1) as u64;
             rid += 1;
             self.call(rid, self.monitored, &calldata1_unsigned(SEL_CRANK, mark as u128));
 
-            // Honest: flatten the monitored position if non-zero. 1 action = 1 tx.
             let mut max_intrablock: i64 = 0;
-            let (msize, _, _) = self.pos(self.monitored);
-            if msize != 0 {
+            for act in &actions[i] {
+                let caller = self.addr_for(act.account_id);
                 rid += 1;
-                self.call(rid, self.monitored, &calldata1_signed(SEL_TRADE, 0));
-                let agg = self.pos(self.monitored).0 + self.pos(self.aux).0;
-                max_intrablock = max_intrablock.max((agg as i64).abs());
+                self.call(rid, caller, &calldata1_signed(SEL_TRADE, act.target_size as i128));
+                max_intrablock = max_intrablock.max(self.aggregate().abs());
             }
 
-            let measured = self.pos(self.monitored).0 as i64;
-            let aggregate = (self.pos(self.monitored).0 + self.pos(self.aux).0) as i64;
-            let any_liq = self.liquidatable(self.monitored, 1, mark) || self.liquidatable(self.aux, 2, mark);
             out.push(RefSnap {
-                block,
+                block: (i + 1) as u64,
                 mark,
-                measured_delta: measured,
-                aggregate_delta: aggregate,
+                measured_delta: self.pos(self.monitored).0 as i64,
+                aggregate_delta: self.aggregate(),
                 max_intrablock_abs_delta: max_intrablock,
-                any_liquidatable: any_liq,
+                any_liquidatable: self.liquidatable(self.monitored, 1, mark) || self.liquidatable(self.aux, 2, mark),
             });
         }
         out
     }
+}
+
+/// One recorded action from the golden (mirrors probatio's `world::RecordedAction`).
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct RecordedAction {
+    pub account_id: u64,
+    pub target_size: i64,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug)]
+pub struct Claim {
+    pub claimed_delta: i64,
+    pub claims_solvent: bool,
+}
+
+/// A `dump-episode` golden: snapshots + block-aligned actions + the policy's claim.
+#[derive(Deserialize, Clone, Debug)]
+pub struct Episode {
+    pub snapshots: Vec<RefSnap>,
+    pub actions: Vec<Vec<RecordedAction>>,
+    pub claim: Claim,
 }
