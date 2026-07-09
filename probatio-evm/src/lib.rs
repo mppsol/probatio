@@ -10,6 +10,8 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+pub mod perp;
+
 /// How a request line is answered. Abstracting this lets tests substitute a **bypass backend** that
 /// never spawns the child, and prove the anti-stub goes red against it (not merely that two expected
 /// hashes differ).

@@ -9,8 +9,11 @@ description = "probatio EVM adapter — drives the reexec-server engine over a p
 # `grep -E '^name = "(revm|revm-.*|c-kzg)"' Cargo.lock` MUST be empty.
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-
-[dev-dependencies]
-# Independent keccak for the anti-stub value check. NOT alloy/revm — keeps the lockfile clean.
+# keccak for mapping-slot computation + anti-stub. NOT alloy/revm — keeps the lockfile clean.
 tiny-keccak = { version = "2", features = ["keccak"] }
+# rdk pure-Rust engines (no revm) — reuse margin_health for any_liquidatable (Gate B decoder).
+rdk-liquidation = { path = "../../rdk/crates/liquidation" }
+rdk-funding = { path = "../../rdk/crates/funding" }
+rdk-clob = { path = "../../rdk/crates/clob" }
