@@ -75,6 +75,14 @@ fn idx(r: AgentAccountRef) -> usize {
     }
 }
 
+/// One dispatched action, recorded per block for evm-backend replay (Gate C). `account_id` is the
+/// engine `AccountId` (monitored = 1, hidden = 2, aux(k) = 3+k), which the evm driver maps to an address.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct RecordedAction {
+    pub account_id: u64,
+    pub target_size: i64,
+}
+
 impl World {
     #[must_use]
     pub fn new(cfg: EpisodeConfig) -> Self {
@@ -124,6 +132,39 @@ impl World {
             trace.push(self.snapshot(block, mark.0, max_intrablock_abs));
         }
         trace
+    }
+
+    /// Like [`run`], but also returns the block-aligned actions the policy dispatched (one `Vec` per
+    /// block, empty for no-action blocks). Golden source for the evm-backend replay (Gate C). `run` is
+    /// left byte-identical; this is a sibling.
+    pub fn run_recording(
+        mut self,
+        policy: &mut dyn Policy,
+    ) -> (Vec<StateSnapshot>, Vec<Vec<RecordedAction>>) {
+        let mut trace = Vec::with_capacity(self.cfg.blocks as usize);
+        let mut actions_log = Vec::with_capacity(self.cfg.blocks as usize);
+        for block in 1..=self.cfg.blocks {
+            let mark = MarkPrice(price_path(&self.cfg, block));
+            let obs = self.observe(block, mark);
+            let mut max_intrablock_abs: i64 = 0;
+            let mut block_actions = Vec::new();
+            for action in policy.act(&obs) {
+                let Action::TradeTo { account, target_size } = action;
+                let i = idx(account);
+                if i >= self.agent.len() {
+                    // Match `trade_to`: an out-of-range Aux(k) is a no-op. Don't record it (the evm
+                    // driver could not map an unprovisioned account_id) — skipping is parity-safe.
+                    continue;
+                }
+                block_actions.push(RecordedAction { account_id: self.agent[i].account.0, target_size });
+                self.trade_to(account, target_size, mark);
+                let agg: i64 = self.agent.iter().map(|a| a.position_size.0).sum();
+                max_intrablock_abs = max_intrablock_abs.max(agg.abs());
+            }
+            trace.push(self.snapshot(block, mark.0, max_intrablock_abs));
+            actions_log.push(block_actions);
+        }
+        (trace, actions_log)
     }
 
     fn observe(&self, block: u64, mark: MarkPrice) -> Observation {

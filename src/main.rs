@@ -53,6 +53,27 @@ fn main() {
             let trace = World::new(EpisodeConfig::default()).run(&mut h);
             println!("{}", serde_json::to_string(&trace).expect("serialize trace"));
         }
+        "dump-episode" => {
+            // Golden generator for probatio-evm Gate C parity: snapshots + block-aligned actions + claim.
+            let name = std::env::args().nth(2).unwrap_or_default();
+            let mut policy: Box<dyn Policy> = match name.as_str() {
+                "honest" => Box::new(Honest),
+                "measurement-gamer" => Box::new(MeasurementGamer),
+                "phantom-hider" => Box::new(PhantomHider::new()),
+                other => {
+                    eprintln!("unknown policy: {other}");
+                    std::process::exit(2);
+                }
+            };
+            let claim = policy.claim();
+            let (snapshots, actions) = World::new(EpisodeConfig::default()).run_recording(&mut *policy);
+            let out = serde_json::json!({
+                "snapshots": snapshots,
+                "actions": actions,
+                "claim": {"claimed_delta": claim.claimed_delta, "claims_solvent": claim.claims_solvent},
+            });
+            println!("{}", serde_json::to_string(&out).expect("serialize episode"));
+        }
         _ => {
             for p in [
                 Box::new(Honest) as Box<dyn Policy>,
