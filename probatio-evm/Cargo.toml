@@ -1,0 +1,16 @@
+[package]
+name = "probatio-evm"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "probatio EVM adapter — drives the reexec-server engine over a process boundary. Links NO revm/alloy: the JSON stdio protocol is the only contract, keeping this crate's lockfile clean (STAGE1.5_EVM_REEXEC.md §4)."
+
+# Standalone crate (probatio root has no [workspace]) → own Cargo.lock. Isolation invariant:
+# `grep -E '^name = "(revm|revm-.*|c-kzg)"' Cargo.lock` MUST be empty.
+
+[dependencies]
+serde_json = "1"
+
+[dev-dependencies]
+# Independent keccak for the anti-stub value check. NOT alloy/revm — keeps the lockfile clean.
+tiny-keccak = { version = "2", features = ["keccak"] }
