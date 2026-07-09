@@ -24,6 +24,10 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 name = "probatio-evm"
 version = "0.1.0"
 dependencies = [
+ "rdk-clob",
+ "rdk-funding",
+ "rdk-liquidation",
+ "serde",
  "serde_json",
  "tiny-keccak",
 ]
@@ -47,12 +51,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "rdk-clob"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "rdk-funding"
+version = "0.1.0"
+dependencies = [
+ "rdk-clob",
+ "serde",
+]
+
+[[package]]
+name = "rdk-liquidation"
+version = "0.1.0"
+dependencies = [
+ "rdk-clob",
+ "rdk-funding",
+ "serde",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]
