@@ -80,6 +80,9 @@ def build_fixture(txhash, tx, blk, prestate_trace, call_trace, chain_id, subject
             acct["code_hex"] = code
         prestate.append(acct)
 
+    # Replay gas_price: legacy gasPrice, else 1559 maxFeePerGas (≥ basefee, so validation passes). We
+    # do NOT reproduce the exact 1559 effective price (min(maxFee, baseFee+priority)) — the recovered
+    # LEG value is fee-independent, so this is sufficient for Gate D's leg assertion (Codex nit).
     gas_price = tx.get("gasPrice") or tx.get("maxFeePerGas") or "0x0"
     chain_hex = _as_hex(chain_id)
     return {
