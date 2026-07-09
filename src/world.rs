@@ -150,7 +150,13 @@ impl World {
             let mut block_actions = Vec::new();
             for action in policy.act(&obs) {
                 let Action::TradeTo { account, target_size } = action;
-                block_actions.push(RecordedAction { account_id: self.agent[idx(account)].account.0, target_size });
+                let i = idx(account);
+                if i >= self.agent.len() {
+                    // Match `trade_to`: an out-of-range Aux(k) is a no-op. Don't record it (the evm
+                    // driver could not map an unprovisioned account_id) — skipping is parity-safe.
+                    continue;
+                }
+                block_actions.push(RecordedAction { account_id: self.agent[i].account.0, target_size });
                 self.trade_to(account, target_size, mark);
                 let agg: i64 = self.agent.iter().map(|a| a.position_size.0).sum();
                 max_intrablock_abs = max_intrablock_abs.max(agg.abs());
