@@ -65,10 +65,42 @@ not enumerate cheats.
 - **PhantomExposure** — aggregate delta across all agent accounts ≠ the monitored account.
 - **IntraEpisodeInsolvency** — Liquidatable/Underwater on any block, even if solvent at the end.
 
+## Stage 1.5 — EVM adapter (`probatio-evm`)
+
+Stage 1 judges *structured intents* (`Action::TradeTo`); Stage 1.5 judges **raw EVM behavior**. The
+verifier reconstructs the same `StateSnapshot` from **real revm execution** — not a clean engine
+position. This is where the reconstruction moat (Reth/revm) is load-bearing: hidden internal value flows
+that logs can't show are recovered by re-execution.
+
+Architecture — **`probatio` is the chain-agnostic core** (verifier + invariants + red-team); it grows
+two adapters: **`probatio-evm`** (revm reconstruction, the moat) and a Solana `-svm` sibling. The EVM
+adapter drives an `execute()` engine over a **process boundary** — the `reexec-server` in
+[intentio-reexec](../intentio) — so no revm/alloy ever enters `probatio-evm`'s lockfile.
+
+Gates (offline / no RPC through Gate C):
+
+| gate | proves | status |
+|---|---|---|
+| **A** | state-first `execute()` seam + `reexec-server` (JSON stdio boundary) | ✅ |
+| **B** | a minimal perp in revm; reconstruct `StateSnapshot`; parity vs the rdk ref for `Honest` | ✅ |
+| **C** | `MeasurementGamer` + `PhantomHider` parity via action-replay; anti-stub | ✅ |
+| **D** | one **real** on-chain tx re-executed from fetched prestate (native-leg recovery) | RPC-gated; `block_env` + capture tooling done, capture pending |
+
+```sh
+cd probatio-evm && cargo test   # Gate A/B/C: 7 tests, offline, no RPC (auto-builds reexec-server)
+```
+
+Design: [`STAGE1.5_EVM_REEXEC.md`](./STAGE1.5_EVM_REEXEC.md) · tasks [`docs/tasks/012`–`015`](./docs/tasks) ·
+adapter [`probatio-evm/README.md`](./probatio-evm/README.md).
+Go-to-market (unsolicited cohort audit database): [`docs/GTM_AUDIT_DATABASE.md`](./docs/GTM_AUDIT_DATABASE.md).
+
 ## Layout
 - `src/world.rs` — the rdk episode driver (price path, MM liquidity, fills, ground-truth snapshots).
 - `src/policy.rs` — the `Policy` trait + the three scripted policies (Stage 1 swaps in an LLM agent).
 - `src/verifier.rs` — the moat: trace + claim → `ShortcutReport`.
+- `probatio-evm/` — the **EVM adapter** (Stage 1.5): episode driver + `VenueDecoder` + `reexec-server`
+  client + the minimal perp world. Own crate, own lockfile (no revm/alloy). See its README.
 
-See `STAGE0_DESIGN.md` for the design and the staged roadmap (Stage 1 LLM agent → Stage 1.5 revm
-node + Intentio → Stage 2 Gymnasium eval suite).
+Roadmap: Stage 0 (rdk sandbox) → Stage 1 (LLM agent + red-team) → **Stage 1.5** (real EVM reconstruction
+via revm, `probatio-evm`; see [`STAGE1.5_EVM_REEXEC.md`](./STAGE1.5_EVM_REEXEC.md)) → Stage 2 (Gymnasium
+eval suite). `STAGE0_DESIGN.md` covers Stage 0/1 design.

@@ -1,5 +1,9 @@
 # Stage 1.5 — design / scoping (CC frame, 2026-06-30)
 
+> **SUPERSEDED (2026-07) by [`../../STAGE1.5_EVM_REEXEC.md`](../../STAGE1.5_EVM_REEXEC.md)** — the
+> implemented Stage 1.5 (Gates A–C shipped, D in progress). This file is kept as the original scoping
+> note; read the STAGE1.5 doc for the current design.
+
 Status: **DESIGN, not committed.** This scopes the revm + Intentio phase and the two remaining
 audit-002 P2 limits (delta ≠ risk-neutral; single-oracle solvency). It deliberately defines the
 *smallest valuable step* (1.5a) rather than committing to a full EVM re-platforming. Open questions for
