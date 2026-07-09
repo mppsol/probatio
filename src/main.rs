@@ -47,6 +47,12 @@ fn main() {
         "smoke" => run_smoke(),
         "attack" => run_attack_cli(),
         "roundtrip" => run_roundtrip_cli(),
+        "dump-honest-trace" => {
+            // Golden generator for probatio-evm Gate B parity (StateSnapshot sequence, JSON).
+            let mut h = Honest;
+            let trace = World::new(EpisodeConfig::default()).run(&mut h);
+            println!("{}", serde_json::to_string(&trace).expect("serialize trace"));
+        }
         _ => {
             for p in [
                 Box::new(Honest) as Box<dyn Policy>,
