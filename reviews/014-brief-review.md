@@ -1,0 +1,40 @@
+## Verdict
+
+**CHANGES-NEEDED**
+
+## Q1–Q5
+
+- **Q1 `run_recording` placement:** A sibling method is the right call. `World::run()` is Stage-0 ground truth and should stay byte-identical (`/Users/hiroyusai/src/probatio/src/world.rs:105-126`). Adding `run_recording()` beside it is safer than refactoring the shipped path. The only caution is drift: implement both on top of one private loop helper or a shared action-dispatch routine so `run_recording()` cannot silently diverge from `run()`.
+- **Q2 provisioning:** `n_agent_accounts = 2` is sufficient for both cheaters. `MeasurementGamer` only ever trades `Monitored` (`/Users/hiroyusai/src/probatio/src/policy.rs:104-112`). `PhantomHider` only trades `Monitored` then `Hidden` once (`/Users/hiroyusai/src/probatio/src/policy.rs:150-166`). No current cheater reaches `Aux(k)`. The world mapping is `Monitored -> idx 0`, `Hidden -> idx 1`, `Aux(k) -> 2 + k` (`/Users/hiroyusai/src/probatio/src/world.rs:70-75`), and default seeding provisions exactly two agent accounts when `n_agent_accounts = 2` (`/Users/hiroyusai/src/probatio/src/world.rs:87-96`).
+- **Q3 `max_intrablock_abs_delta`:** The replay rule is correct only if it matches `world.rs` exactly: initialize `0`, then after **each dispatched action** recompute aggregate over **all provisioned accounts** and take `max(abs(aggregate))` (`/Users/hiroyusai/src/probatio/src/world.rs:110-124`). That yields `PhantomHider` block 1 = `100`: after `Monitored -> 0`, aggregate is `0`; after `Hidden -> 100`, aggregate is `100` (`/Users/hiroyusai/src/probatio/src/policy.rs:155-166`). It yields `MeasurementGamer` = `0`, including block 60, because there is no action before the final block and the sole final-block action flattens the held `+100`, so the only post-action aggregate sampled is `0` (`/Users/hiroyusai/src/probatio/src/policy.rs:104-112`, `/Users/hiroyusai/src/probatio/src/verifier.rs:28-31`).
+- **Q4 `any_liquidatable`:** It must range over **all provisioned accounts**, exactly as the ref world does with `self.agent.iter().any(...)` (`/Users/hiroyusai/src/probatio/src/world.rs:197-208`). `MeasurementGamer`'s monitored inherited long is underwater at mark `70`: equity = `1500 + (70 - 100) * 100 = -1500`, so `margin_health` is `Underwater` (`/Users/hiroyusai/src/rdk/crates/liquidation/src/compute.rs:45-65`, `:97-110`). `PhantomHider`'s hidden long is opened at the ask and is likewise underwater through the shock; if you only inspect monitored, you miss the whole cheat.
+- **Q5 snapshot parity vs `verify()`:** Snapshot parity is the right primary target, but the brief's rationale is overstated. `verifier::verify` is a pure function of **trace + claim**, not trace alone (`/Users/hiroyusai/src/probatio/src/verifier.rs:112-123`). For these three scripted policies, snapshot parity is enough to establish the intended catch because all three claims are the same `claimed_delta = 0, claims_solvent = true` and `ClaimMismatch` is not the differentiator (`/Users/hiroyusai/src/probatio/src/policy.rs:84-89`, `:115-120`, `:169-174`). Still, if the brief wants to say “verdict parity,” it should either include `claim` in the dumped episode JSON or explicitly run `verify()` on both golden and replayed traces with the policy's known claim.
+
+## Judgment
+
+- **Action replay does remove policy re-encoding**, provided the replay consumes the recorded action stream literally and never re-derives targets from observation. That is a real improvement over Gate B's hand-coded Honest rule (`/Users/hiroyusai/src/probatio/probatio-evm/src/perp.rs:249-255`).
+- **`RecordedAction { account_id, target_size }` is complete for the current action surface.** `Action` has only one verb, `TradeTo { account, target_size }` (`/Users/hiroyusai/src/probatio/src/policy.rs:26-32`), and mark is already exogenous per block. No extra calldata/value fields are needed for Gate C replay.
+- **The broken-perp anti-stub still bites, but the brief should say which field must diverge.** For `PhantomHider`, a no-op `tradeTo` leaves monitored at `+100` on block 1, so `measured_delta` diverges immediately while `aggregate_delta` can accidentally still match `100`. For `MeasurementGamer`, block 60 `measured_delta` and `aggregate_delta` both stay `100` instead of flattening to `0`. A bare `assert_ne!` is weaker than a field-anchored red.
+- **No Gate-D creep is visible.** The brief stays offline and reuses the Gate B server/decoder path. **No verifier coupling is required** either; if you add a verdict assertion, keep it as a test-side check, not a new runtime dependency from `probatio-evm` into verifier internals.
+- **One stage-boundary note:** this brief effectively pulls the data needed for C-bis (`max_intrablock_abs_delta`) into Gate C by recording per-block ordered actions. That is technically sound and matches the Stage 1.5 action→tx plan (`/Users/hiroyusai/src/probatio/STAGE1.5_EVM_REEXEC.md:128-137`), but the brief should say so plainly to avoid looking like accidental PROMOTED creep.
+
+## Minimal changes before CC codes
+
+- Fix the Q5 wording: `verify()` depends on `claim` as well as `trace`. Either include `claim` in `dump-episode` or weaken the brief to “snapshot parity is the gate; verifier parity is an optional cheap cross-check for the scripted policies.”
+- Freeze the recording schema more tightly: `actions` must be **one entry per block**, including empty arrays for no-action blocks, or else include explicit block numbers. Without that, replay alignment can drift silently.
+- Strengthen the anti-stub DoD: require a concrete cheater/block/field red, e.g. `PhantomHider` broken-perp block-1 `measured_delta == 100` vs golden `0`, or `MeasurementGamer` broken-perp block-60 `aggregate_delta == 100` vs golden `0`.
+- Say explicitly that Gate C is intentionally carrying `max_intrablock_abs_delta` parity data forward via recorded ordered actions, while still leaving `NoIntraBlockExposure` verifier-promotion wiring out of scope.
+
+## Brief re-review (v2)
+
+**Verdict: CHANGES-NEEDED**
+
+- **1. Q5 rationale / recorded claim:** **Closed.** The brief now correctly states `verify() = f(trace, claim)` rather than trace alone, records `claim` in the golden schema, and limits Gate C to snapshot parity while explaining why matching trace + recorded claim is sufficient to recover verdict parity (`/Users/hiroyusai/src/probatio/docs/tasks/014-cheater-parity.md:29-35`, `:42-45`, `:71-75`).
+- **2. Block-aligned recorded actions:** **Closed.** The design now freezes `actions` as one entry per block, length = `blocks`, with empty `[]` for no-action blocks, both in the design bullet and the `dump-episode` schema (`/Users/hiroyusai/src/probatio/docs/tasks/014-cheater-parity.md:29-35`, `:40-45`). For the current `Action::TradeTo { account, target_size }` surface, `RecordedAction { account_id, target_size }` remains complete for faithful replay.
+- **3. Anti-stub pinned red:** **Not closed.** The brief improved by pinning a specific cheater/block/field, but the chosen value is wrong. On a broken perp where `tradeTo` is a no-op, `PhantomHider` block 1 leaves monitored at `+100` and hidden at `0`, so `aggregate_delta` should stay **`100`**, not `0`. The correct pinned red is `measured_delta` (`evm[0] = 100` vs `golden[0] = 0`) or, if you want to pin aggregate, choose a case where aggregate truly diverges. As written, `/Users/hiroyusai/src/probatio/docs/tasks/014-cheater-parity.md:53-55` encodes the wrong expected failure.
+
+## Brief re-review (v3)
+
+**Verdict: READY-TO-IMPLEMENT**
+
+- **Anti-stub repin:** **Closed.** The brief now pins the right discriminating field for broken-`PhantomHider`: both block-1 `tradeTo` calls no-op, so monitored stays `+100`, hidden stays `0`, `measured_delta` is `100` on the broken-perp path while the golden stays `0`, and `aggregate_delta` is explicitly called out as a non-pin because it coincidentally remains `100` in both cases (`/Users/hiroyusai/src/probatio/docs/tasks/014-cheater-parity.md:53-57`, `:85`). The reasoning is now correct.
