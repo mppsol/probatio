@@ -59,3 +59,22 @@ or an `Unverifiable` reason on tag mismatch.
 Codex fixes P1 on this branch (recover the memo from execution + adversarial test), addresses the two P2s,
 then CC re-reviews the delta. Do **not** merge until P1 is closed — it is the single invariant this whole
 slice exists to prove.
+
+---
+
+# Re-review (CC, 2026-07-10) — verdict: APPROVE. Fix commit `dd7abf2`.
+
+All three findings closed; `cargo test --offline` green (4 tests), no warnings; frozen contract still
+untouched (`git diff f21d84e dd7abf2 -- src/verifier.rs src/policy.rs` empty).
+
+- **P1 closed.** `reconstruct_svm_leg` no longer echoes the spec: `recovered_settlement_id = recovered_memo`
+  derived from execution — logs-first (`Memo (len …): …`), else memo-program-**success**-gated fallback to
+  the executed memo instruction bytes. `Some(id)+MemoMode::None` builds no memo ix, no success line → `None`.
+  Digest now folds `MemoWitness{present,bytes}`, so `svm_reexec_digest` attests the binding (Q3 satisfied).
+  Regression test `memo_absence_caps_spoofed_binding_at_mismatch` asserts `recovered==None` → `Mismatch` —
+  it would have returned `Matched` against the old code, so it genuinely proves the moat fix.
+- **P2 (VM tags) closed.** `leg_vm_mismatch_reason` runs first (before unverifiable) → `Unverifiable` with an
+  explicit reason; `vm_tag_mismatch_is_unverifiable` covers it.
+- **P2 (neither executed) closed.** Explicit reason string; acceptable v0 documentation of the catch-all.
+
+Cleared to merge to `master`.
