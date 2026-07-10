@@ -61,3 +61,20 @@ payload; documentation is enough for v0.)
 Close P2 (pinning verify + honest test), optionally address P3, then CC re-reviews. Everything else is
 APPROVE-ready; do not merge until the trust boundary of `verify()` is unambiguous — it is the one property
 a "verified settlement" product cannot get wrong.
+
+---
+
+# Re-review (CC, 2026-07-11) — verdict: APPROVE. Fix commit `8f1dc7b`.
+
+Both findings closed; `cargo test --offline` green (9 tests), no warnings; contract frozen.
+
+- **P2 closed.** `verify()` renamed to `signature_is_self_consistent` (doc: does NOT establish attestor
+  trust). New `verify_as(signed, expected_attestor_pubkey_hex)` pins the attestor (exact pubkey match) AND
+  checks the signature — the trust-establishing path. Test `foreign_self_signed_forgery_fails_attestor_pinning`
+  proves the real attack is closed: a cheat receipt forced to `Matched`, re-signed by a foreign key with a
+  matching embedded pubkey, is `signature_is_self_consistent == true` but `verify_as(real_attestor) == false`.
+  Tamper + positive tests now route through `verify_as`.
+- **P3 closed.** `SignedReceipt.receipt` documented as: binding fields attested; `reasons` advisory/unsigned.
+
+Stage-0 XVM is complete: both legs real re-execution, execution-derived settlement binding, and an
+independently-verifiable signed receipt with an explicit attestor-pinning trust boundary. Cleared to merge.
