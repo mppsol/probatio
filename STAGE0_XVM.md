@@ -96,7 +96,16 @@ Precedence is explicit and frozen for cross-implementation consistency:
 1. `UNVERIFIABLE` if either leg's required witness set cannot be deterministically reconstructed.
 2. `HALF_OPEN` if both legs are reconstructable and exactly one leg executed.
 3. `MISMATCH` if both legs executed but diverge from the claim on amount / asset / recipient / mint / settlement binding.
-4. `MATCHED` only if both legs executed, all claimed terms match, and both legs bind to the same `settlement_id`.
+4. `MATCHED` only if both legs executed, all claimed terms match, and both legs bind to the same
+   `settlement_id` **recovered from each leg's re-execution** (see binding rule below).
+
+**Settlement binding rule (moat-critical — CC review 016).** The `settlement_id` is authoritative **only
+as an observation recovered from each leg's reconstructed state** — EVM side from calldata / escrow slot,
+SVM side from instruction data / memo / escrow account field. The `claim.settlement_id` is **cross-checked
+against the two recovered ids, never the source of truth.** If a leg carries no recoverable binding id, the
+verdict **caps at `MISMATCH` (unbindable) and can never reach `MATCHED`** — this is a stricter reading of
+precedence, not a new state. Without on-chain-recovered binding the system would certify *correlation of two
+numerically compatible txs*, not *atomic settlement of one commerce event*.
 
 **Shortcut detection** (the Probatio core, STAGE0 §0b layer B → promoted to layer A): catch the case where
 the broker asserts MATCHED but re-execution yields HALF_OPEN / MISMATCH. That single row is the sales
@@ -185,9 +194,10 @@ early, then substitute the real step-3 reconstruction behind the same interface.
 - **Q1 — minimal EVM pay-leg prestate = touched-account closure.** v0 fixtures capture the payer EOA, the
   top-level settlement/escrow/router callee, every transitively called token/proxy/implementation contract,
   and any native-value recipient/callback target whose state affects control flow. For each account: `nonce`,
-  `balance`, `code`, and only the bounded storage read-set plus any slots the tx can mutate. This remains
-  within the Gate-D `block_env` freeze and assumes non-blob tx type `0/1/2`, empty access list, and no
-  CREATE/SELFDESTRUCT paths.
+  `balance`, `code`, and only the bounded storage read-set plus any slots the tx can mutate. **The closure
+  must include the slot/calldata carrying the `settlement_id`** (escrow accounting slot or the settlement-id
+  argument in calldata) so the binding is recoverable per §3. This remains within the Gate-D `block_env`
+  freeze and assumes non-blob tx type `0/1/2`, empty access list, and no CREATE/SELFDESTRUCT paths.
 - **Q2 — freeze `claim.good` to fungible SPL for v0.** Public v0 claim shape is
   `{ spl_mint, amount, recipient }`, which is sufficient for the five-case matrix. The future seam for
   non-token goods lives behind an internal tagged descriptor at reconciliation time; no public claim-version
@@ -196,7 +206,9 @@ early, then substitute the real step-3 reconstruction behind the same interface.
   encoding of the reconstructed leg outcome plus an explicitly ordered witness-state vector derived from
   re-execution. For EVM: sorted `(address, nonce, balance, code_hash, storage[(slot, value)])`. For SVM:
   sorted `(pubkey, owner, lamports, executable, rent_epoch, data_hash, decoded token fields relied on)`.
-  Exclude logs, gas, runtime iteration order, and unused state.
+  **The SVM decoded-fields set must include the instruction-data / memo / escrow-account field carrying the
+  `settlement_id`** so the §3 binding is in the digest and recoverable. Exclude logs, gas, runtime iteration
+  order, and unused state.
 - **Q4 — atomicity mandate lives in the v0 claim.** The beachhead API attests “these txs satisfy this
   submitted mandate,” with `mandate.atomic` carried in the claim. The enterprise-wave upgrade is a policy
   registry where the solver pre-commits a mandate/quote and the receipt proves conformance to that policy.
