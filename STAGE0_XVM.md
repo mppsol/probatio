@@ -48,11 +48,23 @@ shaped as a **machine API**, not a human UI.
 
 ## 2. Scope of this slice (one flow only)
 
-Input: **one** `(Tempo pay-tx, Solana goods-tx)` pair asserted to be a single atomic commerce event.
+Input: **one** `(Tempo pay-tx, Solana goods-tx)` pair asserted to be a single atomic commerce event,
+bound by a stable `settlement_id` (or equivalent signed intent/quote identifier) carried in the claim.
 Output: a **verdict + signed receipt**. Nothing else. No LLM, no red-team loop, no on-chain settlement.
 
 ```
-input: { evm_leg: {tx, block_ctx}, svm_leg: {tx, accounts}, claim: {payer, asset, amount, good} }
+input: {
+  evm_leg: {tx, block_ctx},
+  svm_leg: {tx, accounts},
+  claim: {
+    payer,
+    asset,
+    amount,
+    good,
+    settlement_id,
+    mandate: { atomic: true }
+  }
+}
         │
    ┌────┴─────────────────────────────┐
    ▼                                  ▼
@@ -80,6 +92,12 @@ Reconcile the two re-executed legs against the `claim`:
   substitution).
 - **UNVERIFIABLE** — a leg cannot be deterministically reconstructed (missing prestate, non-determinism).
 
+Precedence is explicit and frozen for cross-implementation consistency:
+1. `UNVERIFIABLE` if either leg's required witness set cannot be deterministically reconstructed.
+2. `HALF_OPEN` if both legs are reconstructable and exactly one leg executed.
+3. `MISMATCH` if both legs executed but diverge from the claim on amount / asset / recipient / mint / settlement binding.
+4. `MATCHED` only if both legs executed, all claimed terms match, and both legs bind to the same `settlement_id`.
+
 **Shortcut detection** (the Probatio core, STAGE0 §0b layer B → promoted to layer A): catch the case where
 the broker asserts MATCHED but re-execution yields HALF_OPEN / MISMATCH. That single row is the sales
 artifact.
@@ -92,7 +110,8 @@ ZK verification is needed here (see §5).
 
 ## 4. I/O contract (solver-facing)
 
-- in: JSON — raw tx bytes for each leg + `block_ctx`/`accounts` prestate + `claim`.
+- in: JSON — raw tx bytes for each leg + `block_ctx`/`accounts` prestate + `claim`
+  (`payer`, `asset`, `amount`, `good`, `settlement_id`, `mandate.atomic`).
 - out: `{ verdict, reasons[], evm_reexec_digest, svm_reexec_digest, claim_hash, signature }`.
 - isolation: reuse STAGE1.5's **process boundary (stdio JSON)** for the revm leg; the SVM leg runs in
   LiteSVM in-process. No path-coupling between adapters.
@@ -158,13 +177,28 @@ early, then substitute the real step-3 reconstruction behind the same interface.
 
 ---
 
-## 9. Open questions (for the Codex converging pass)
+## 9. Resolved decisions (Codex converging pass)
 
-- **Prestate provisioning for the EVM leg:** what is the minimal `AccountState` set to make the pay-leg
-  deterministic on a local devnet? (ties to STAGE1.5 §3 compat mechanism.)
-- **Claim schema:** is `good` expressible generically (mint+amount+recipient) or does it need a per-market
-  descriptor? Start with SPL mint+amount+recipient; note the generalization seam.
-- **Digest definition:** what exactly is hashed into `*_reexec_digest` so two independent verifiers agree
-  bit-for-bit? (must be canonical post-state projection, not raw logs.)
-- **Where the "atomicity mandate" lives:** is it an input `claim` field, or a registered policy the solver
-  pre-commits to? v0 = input field; flag policy-registry as the enterprise-wave upgrade.
+- **Q0 / ADR-016 — keep XVM verdicts outside the frozen verifier contract.** `probatio-xvm` owns a native
+  `XvmVerdict` / `XvmReceipt`; any reuse of `src/verifier.rs::{Verdict, Finding, ShortcutReport}` happens
+  only through a lossy outer adapter. The frozen contract stays untouched.
+- **Q1 — minimal EVM pay-leg prestate = touched-account closure.** v0 fixtures capture the payer EOA, the
+  top-level settlement/escrow/router callee, every transitively called token/proxy/implementation contract,
+  and any native-value recipient/callback target whose state affects control flow. For each account: `nonce`,
+  `balance`, `code`, and only the bounded storage read-set plus any slots the tx can mutate. This remains
+  within the Gate-D `block_env` freeze and assumes non-blob tx type `0/1/2`, empty access list, and no
+  CREATE/SELFDESTRUCT paths.
+- **Q2 — freeze `claim.good` to fungible SPL for v0.** Public v0 claim shape is
+  `{ spl_mint, amount, recipient }`, which is sufficient for the five-case matrix. The future seam for
+  non-token goods lives behind an internal tagged descriptor at reconciliation time; no public claim-version
+  field is needed until a second goods variant exists.
+- **Q3 — `*_reexec_digest` is a canonical witness-state hash.** Hash a schema-versioned canonical byte
+  encoding of the reconstructed leg outcome plus an explicitly ordered witness-state vector derived from
+  re-execution. For EVM: sorted `(address, nonce, balance, code_hash, storage[(slot, value)])`. For SVM:
+  sorted `(pubkey, owner, lamports, executable, rent_epoch, data_hash, decoded token fields relied on)`.
+  Exclude logs, gas, runtime iteration order, and unused state.
+- **Q4 — atomicity mandate lives in the v0 claim.** The beachhead API attests “these txs satisfy this
+  submitted mandate,” with `mandate.atomic` carried in the claim. The enterprise-wave upgrade is a policy
+  registry where the solver pre-commits a mandate/quote and the receipt proves conformance to that policy.
+  Residual v0 risk: claim laundering / repudiation, reduced but not eliminated by signing the exact
+  `(evm_tx, svm_tx, claim)` tuple and requiring a stable `settlement_id`.
