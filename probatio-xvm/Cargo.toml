@@ -1,0 +1,25 @@
+[package]
+name = "probatio-xvm"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "probatio cross-VM receipt core — native XVM verdicts, SVM goods-leg reconstruction, and settlement-binding reconciliation."
+
+# Standalone crate (probatio root has no [workspace]) → own Cargo.lock, same sibling-crate pattern as
+# probatio-evm.
+
+[dependencies]
+litesvm = "0.13.0"
+probatio-svm-harness = { path = "../../probatio-svm/crates/harness" }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+solana-account = "3.4.0"
+solana-address = "=2.2.0"
+solana-keypair = "=3.1.0"
+solana-message = "=3.1.0"
+solana-program-option = "3.0.0"
+solana-program-pack = "3.0.0"
+solana-signer = "3.0.0"
+solana-transaction = { version = "3.1.0", features = ["verify"] }
+spl-memo-interface = "2.0.0"
+spl-token-interface = "3.0.0"

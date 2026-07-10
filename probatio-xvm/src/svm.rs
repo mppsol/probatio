@@ -1,0 +1,305 @@
+use litesvm::LiteSVM;
+use probatio_svm_harness::Backend;
+use sha2::{Digest, Sha256};
+use solana_account::Account;
+use solana_address::Address;
+use solana_keypair::Keypair;
+use solana_message::Message;
+use solana_program_option::COption;
+use solana_program_pack::Pack;
+use solana_signer::Signer;
+use solana_transaction::Transaction;
+use spl_memo_interface::{instruction::build_memo, v1 as memo_v1};
+use spl_token_interface::{
+    instruction::transfer_checked,
+    state::{Account as TokenAccount, AccountState, Mint},
+    ID as TOKEN_PROGRAM_ID,
+};
+
+use crate::claim::SettlementId;
+use crate::leg::{ObservedGood, ReconstructedLeg, Vm};
+use crate::reconcile::hex_string;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemoMode {
+    None,
+    SettlementOnly,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SvmTransferSpec {
+    pub source_owner_seed: [u8; 32],
+    pub recipient_owner: Address,
+    pub mint: Address,
+    pub amount: u64,
+    pub decimals: u8,
+    pub source_start_amount: u64,
+    pub recipient_start_amount: u64,
+    pub recovered_settlement_id: Option<SettlementId>,
+    pub memo_mode: MemoMode,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SvmReconstruction {
+    pub leg: ReconstructedLeg,
+    pub backend: &'static str,
+}
+
+pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, String> {
+    let _backend = Backend::Svm;
+    let mut svm = LiteSVM::new();
+    let source_owner = Keypair::new_from_array(spec.source_owner_seed);
+    svm.airdrop(&source_owner.pubkey(), 1_000_000_000)
+        .map_err(|e| format!("airdrop source owner failed: {e:?}"))?;
+
+    let source_token = Address::new_unique();
+    let recipient_token = Address::new_unique();
+
+    seed_mint(&mut svm, spec.mint, spec.decimals)?;
+    seed_token_account(&mut svm, source_token, spec.mint, source_owner.pubkey(), spec.source_start_amount)?;
+    seed_token_account(
+        &mut svm,
+        recipient_token,
+        spec.mint,
+        spec.recipient_owner,
+        spec.recipient_start_amount,
+    )?;
+
+    let mut instructions = Vec::new();
+    if let (MemoMode::SettlementOnly, Some(settlement_id)) =
+        (spec.memo_mode, spec.recovered_settlement_id.as_ref())
+    {
+        instructions.push(build_memo(&memo_v1::id(), settlement_id.as_bytes(), &[]));
+    }
+    if spec.amount > 0 {
+        instructions.push(
+            transfer_checked(
+                &TOKEN_PROGRAM_ID,
+                &source_token,
+                &spec.mint,
+                &recipient_token,
+                &source_owner.pubkey(),
+                &[],
+                spec.amount,
+                spec.decimals,
+            )
+            .map_err(|e| format!("build transfer_checked failed: {e:?}"))?,
+        );
+    }
+
+    let tx = Transaction::new(
+        &[&source_owner],
+        Message::new(&instructions, Some(&source_owner.pubkey())),
+        svm.latest_blockhash(),
+    );
+    svm.send_transaction(tx)
+        .map_err(|e| format!("svm transaction failed: {e:?}"))?;
+
+    let source_after = read_token_account(&svm, &source_token)?;
+    let recipient_after = read_token_account(&svm, &recipient_token)?;
+    let mint_after = read_mint(&svm, &spec.mint)?;
+    let delivered = recipient_after.amount.saturating_sub(spec.recipient_start_amount);
+    let executed = delivered > 0;
+
+    let observed_good = executed.then(|| ObservedGood::SplFungible {
+        spl_mint: spec.mint.to_string(),
+        amount: delivered,
+        recipient: spec.recipient_owner.to_string(),
+    });
+
+    let digest = digest_svm_leg(
+        executed,
+        &source_owner.pubkey(),
+        &spec.recipient_owner,
+        &spec.mint,
+        delivered,
+        spec.recovered_settlement_id.as_deref(),
+        [
+            witness_entry(
+                &spec.mint,
+                &TOKEN_PROGRAM_ID,
+                &svm.get_account(&spec.mint).expect("mint exists"),
+                pack_mint(&mint_after),
+            ),
+            witness_entry(
+                &source_token,
+                &TOKEN_PROGRAM_ID,
+                &svm.get_account(&source_token).expect("source token exists"),
+                pack_token_account(&source_after),
+            ),
+            witness_entry(
+                &recipient_token,
+                &TOKEN_PROGRAM_ID,
+                &svm.get_account(&recipient_token).expect("recipient token exists"),
+                pack_token_account(&recipient_after),
+            ),
+        ],
+    );
+
+    Ok(SvmReconstruction {
+        leg: ReconstructedLeg {
+            vm: Vm::Svm,
+            executed,
+            reexec_digest: digest,
+            recovered_settlement_id: spec.recovered_settlement_id.clone(),
+            payer_or_source: Some(source_owner.pubkey().to_string()),
+            asset: Some(spec.mint.to_string()),
+            amount: executed.then_some(delivered),
+            recipient: Some(spec.recipient_owner.to_string()),
+            observed_good,
+            unverifiable_reason: None,
+        },
+        backend: "probatio-svm/litesvm",
+    })
+}
+
+fn seed_mint(svm: &mut LiteSVM, mint: Address, decimals: u8) -> Result<(), String> {
+    let mut mint_bytes = [0u8; Mint::LEN];
+    Mint {
+        mint_authority: COption::None,
+        supply: 0,
+        decimals,
+        is_initialized: true,
+        freeze_authority: COption::None,
+    }
+    .pack_into_slice(&mut mint_bytes);
+    svm.set_account(
+        mint,
+        Account {
+            lamports: 1_000_000_000,
+            data: mint_bytes.to_vec(),
+            owner: TOKEN_PROGRAM_ID,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .map_err(|e| format!("set mint account failed: {e}"))
+}
+
+fn seed_token_account(
+    svm: &mut LiteSVM,
+    address: Address,
+    mint: Address,
+    owner: Address,
+    amount: u64,
+) -> Result<(), String> {
+    let mut bytes = [0u8; TokenAccount::LEN];
+    TokenAccount {
+        mint,
+        owner,
+        amount,
+        delegate: COption::None,
+        state: AccountState::Initialized,
+        is_native: COption::None,
+        delegated_amount: 0,
+        close_authority: COption::None,
+    }
+    .pack_into_slice(&mut bytes);
+    svm.set_account(
+        address,
+        Account {
+            lamports: 1_000_000_000,
+            data: bytes.to_vec(),
+            owner: TOKEN_PROGRAM_ID,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .map_err(|e| format!("set token account failed: {e}"))
+}
+
+fn read_token_account(svm: &LiteSVM, address: &Address) -> Result<TokenAccount, String> {
+    let account = svm
+        .get_account(address)
+        .ok_or_else(|| format!("missing token account {address}"))?;
+    TokenAccount::unpack(&account.data).map_err(|e| format!("decode token account failed: {e:?}"))
+}
+
+fn read_mint(svm: &LiteSVM, address: &Address) -> Result<Mint, String> {
+    let account = svm
+        .get_account(address)
+        .ok_or_else(|| format!("missing mint account {address}"))?;
+    Mint::unpack(&account.data).map_err(|e| format!("decode mint failed: {e:?}"))
+}
+
+fn digest_svm_leg(
+    executed: bool,
+    source: &Address,
+    recipient: &Address,
+    mint: &Address,
+    amount: u64,
+    settlement_id: Option<&str>,
+    mut entries: [WitnessEntry; 3],
+) -> String {
+    entries.sort_by(|a, b| a.pubkey.as_ref().cmp(b.pubkey.as_ref()));
+    let mut hasher = Sha256::new();
+    put_bytes(&mut hasher, b"probatio-xvm-leg/v1");
+    put_bytes(&mut hasher, b"svm");
+    hasher.update([u8::from(executed)]);
+    put_address(&mut hasher, source);
+    put_address(&mut hasher, recipient);
+    put_address(&mut hasher, mint);
+    hasher.update(amount.to_be_bytes());
+    match settlement_id {
+        Some(id) => {
+            hasher.update([1]);
+            put_bytes(&mut hasher, id.as_bytes());
+        }
+        None => hasher.update([0]),
+    }
+    for entry in entries {
+        put_address(&mut hasher, &entry.pubkey);
+        put_address(&mut hasher, &entry.owner);
+        hasher.update(entry.lamports.to_be_bytes());
+        hasher.update([u8::from(entry.executable)]);
+        hasher.update(entry.rent_epoch.to_be_bytes());
+        hasher.update(entry.data_hash);
+        put_bytes(&mut hasher, &entry.decoded_fields);
+    }
+    hex_string(&hasher.finalize())
+}
+
+struct WitnessEntry {
+    pubkey: Address,
+    owner: Address,
+    lamports: u64,
+    executable: bool,
+    rent_epoch: u64,
+    data_hash: [u8; 32],
+    decoded_fields: Vec<u8>,
+}
+
+fn witness_entry(pubkey: &Address, owner: &Address, raw: &Account, decoded_fields: Vec<u8>) -> WitnessEntry {
+    let mut data_hasher = Sha256::new();
+    data_hasher.update(&raw.data);
+    WitnessEntry {
+        pubkey: *pubkey,
+        owner: *owner,
+        lamports: raw.lamports,
+        executable: raw.executable,
+        rent_epoch: raw.rent_epoch,
+        data_hash: data_hasher.finalize().into(),
+        decoded_fields,
+    }
+}
+
+fn pack_mint(mint: &Mint) -> Vec<u8> {
+    let mut bytes = vec![0u8; Mint::LEN];
+    mint.pack_into_slice(&mut bytes);
+    bytes
+}
+
+fn pack_token_account(account: &TokenAccount) -> Vec<u8> {
+    let mut bytes = vec![0u8; TokenAccount::LEN];
+    account.pack_into_slice(&mut bytes);
+    bytes
+}
+
+fn put_bytes(hasher: &mut Sha256, bytes: &[u8]) {
+    hasher.update((bytes.len() as u32).to_be_bytes());
+    hasher.update(bytes);
+}
+
+fn put_address(hasher: &mut Sha256, address: &Address) {
+    hasher.update(address.as_ref());
+}
