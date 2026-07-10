@@ -18,6 +18,7 @@ pub struct AttestRequest {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignedReceipt {
+    /// Binding fields are attested by signature; `receipt.reasons` remains advisory text and is not signed.
     pub receipt: XvmReceipt,
     pub attestor_pubkey: String,
     pub signature: String,
@@ -38,7 +39,9 @@ pub fn attest(req: &AttestRequest, signing_key: &SigningKey) -> Result<SignedRec
     })
 }
 
-pub fn verify(signed: &SignedReceipt) -> bool {
+/// Checks only that the embedded pubkey and signature are self-consistent for the embedded receipt payload.
+/// This does NOT establish attestor trust, because the signer identity is taken from the receipt itself.
+pub fn signature_is_self_consistent(signed: &SignedReceipt) -> bool {
     let payload = receipt_payload(&signed.receipt);
     let verifying_key = match parse_verifying_key(&signed.attestor_pubkey) {
         Ok(key) => key,
@@ -50,6 +53,15 @@ pub fn verify(signed: &SignedReceipt) -> bool {
     };
 
     verifying_key.verify_strict(&payload, &signature).is_ok()
+}
+
+/// Verifies a signed receipt against a caller-pinned attestor public key.
+/// This is the trust-establishing verification path for consumers.
+pub fn verify_as(signed: &SignedReceipt, expected_attestor_pubkey_hex: &str) -> bool {
+    if signed.attestor_pubkey != expected_attestor_pubkey_hex {
+        return false;
+    }
+    signature_is_self_consistent(signed)
 }
 
 fn receipt_payload(receipt: &XvmReceipt) -> Vec<u8> {

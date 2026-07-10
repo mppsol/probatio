@@ -6,7 +6,7 @@ pub mod reconcile;
 pub mod svm;
 pub mod verdict;
 
-pub use attest::{attest, verify, AttestRequest, SignedReceipt};
+pub use attest::{attest, signature_is_self_consistent, verify_as, AttestRequest, SignedReceipt};
 pub use claim::{Claim, GoodClaim, Mandate, SettlementId};
 pub use evm::{
     reconstruct_evm_leg, EvmPaySpec, EvmReconstruction, SettlementBindingMode,
