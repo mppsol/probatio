@@ -49,3 +49,49 @@ Fix: freeze the precedence as `UNVERIFIABLE` first (if any required witness set 
 - Replace §9 open questions with the resolved decisions above.
 - In §2 / §4, extend the claim shape in words to include a stable `settlement_id` plus the v0 atomicity mandate field.
 - In §3, add the verdict precedence rule so `UNVERIFIABLE` dominates partial evidence and `MATCHED` requires settlement binding, not only field equality.
+
+---
+
+# CC cross-review (2026-07-10) — verdict: APPROVE with one residual P1
+
+AGENTS.md cross-pass: Codex authored the convergence, so CC reviews it. Concur with ADR-016/Q0–Q4 and both
+Codex P1 fixes (settlement binding + frozen precedence). All fold correctly into `STAGE0_XVM.md` §2/§3/§9.
+One residual survives and is moat-critical — flagged now so it is not discovered during implementation.
+
+## P1 (residual) — settlement binding must be a RE-EXECUTED observation, not a claim assertion
+
+The Q0/adversarial fix requires `MATCHED` only when "both legs and the claim bind to the same
+`settlement_id`." But as written, `settlement_id` is carried in the off-chain `claim`. If the id is only
+asserted there, the original false-`MATCHED` hole reopens verbatim: a broker pairs two unrelated txs and
+simply writes the same `settlement_id` into the claim. The binding has force **only if the id is recovered
+from each leg's reconstructed state**, then cross-checked against the claim — never taken from the claim
+alone.
+
+Fix (before any XVM code):
+1. **§3 MATCHED condition** — restate as: "same `settlement_id` **recovered from both legs' re-execution**;
+   the claim's `settlement_id` is only cross-checked against the two recovered values, never the source of
+   truth."
+2. **Q1 prestate closure** — the EVM slot/calldata carrying the id (escrow accounting slot or the
+   settlement-id argument in calldata) must be inside the touched-account read-set, else it is
+   unrecoverable.
+3. **Q3 SVM witness** — the instruction-data / memo / escrow-account field carrying the id must be among the
+   "decoded fields the goods decoder relied on," else it is not in the digest and not recoverable.
+4. **Fallback** — if a leg carries no recoverable binding id, the verdict caps at `MISMATCH` (unbindable);
+   it must never reach `MATCHED`. This is a stricter form of the frozen precedence, not a new state.
+
+Rationale: this attacks the moat directly — without on-chain-recovered binding the system certifies
+*correlation of two numerically compatible txs*, not *atomic settlement of one commerce event*. The
+Codex fix names the right invariant; this makes it verifiable rather than assertable.
+
+## Everything else: concur
+
+- Q1 touched-account closure, Q2 flat SPL `good` + internal `ObservedGood` seam, Q3 canonical
+  witness-state hash (logs/gas/iteration-order excluded), Q4 claim-borne mandate + disclosed
+  laundering/repudiation limit — all sound and implementable within the Gate-D `block_env` freeze.
+- No `src/verifier.rs` / `src/policy.rs` contract change: confirmed clean.
+
+## Recommendation
+
+Apply the four sub-fixes above to `STAGE0_XVM.md` §3 + the Q1/Q3 decision text, then this design is
+implementation-ready. The residual is a spec tightening, not an architecture change — no re-convergence
+needed.
