@@ -116,6 +116,19 @@ fn five_case_matrix_and_binding_rules_hold() {
 }
 
 #[test]
+fn memo_absence_caps_spoofed_binding_at_mismatch() {
+    let mint = Address::new_unique();
+    let recipient = Address::new_unique();
+    let claim = claim("x", mint, 25, recipient);
+
+    let spoofed_spec_leg = real_svm_leg(mint, 25, recipient, Some("x"), MemoMode::None);
+    assert_eq!(spoofed_spec_leg.leg.recovered_settlement_id, None);
+
+    let receipt = reconcile(&evm_leg(true, 25, Some("x")), &spoofed_spec_leg.leg, &claim);
+    assert_eq!(receipt.verdict, XvmVerdict::Mismatch);
+}
+
+#[test]
 fn unverifiable_precedence_dominates_half_open_and_mismatch() {
     let mint = Address::new_unique();
     let recipient = Address::new_unique();
@@ -125,4 +138,23 @@ fn unverifiable_precedence_dominates_half_open_and_mismatch() {
 
     let receipt = reconcile(&unverifiable_evm, &svm.leg, &claim);
     assert_eq!(receipt.verdict, XvmVerdict::Unverifiable);
+}
+
+#[test]
+fn vm_tag_mismatch_is_unverifiable() {
+    let mint = Address::new_unique();
+    let recipient = Address::new_unique();
+    let claim = claim("settlement-1", mint, 25, recipient);
+    let svm = real_svm_leg(mint, 25, recipient, Some("settlement-1"), MemoMode::SettlementOnly);
+    let wrong_evm_slot = ReconstructedLeg::synthetic_unverifiable(Vm::Svm, "wrong tag", "evm");
+
+    let receipt = reconcile(&wrong_evm_slot, &svm.leg, &claim);
+    assert_eq!(receipt.verdict, XvmVerdict::Unverifiable);
+    assert!(
+        receipt
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("leg VM tags mismatched")),
+        "expected explicit VM tag mismatch reason"
+    );
 }

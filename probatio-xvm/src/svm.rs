@@ -86,14 +86,20 @@ pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, 
             .map_err(|e| format!("build transfer_checked failed: {e:?}"))?,
         );
     }
+    let executed_memo_bytes = instructions
+        .iter()
+        .find(|ix| ix.program_id == memo_v1::id())
+        .map(|ix| ix.data.clone());
 
     let tx = Transaction::new(
         &[&source_owner],
         Message::new(&instructions, Some(&source_owner.pubkey())),
         svm.latest_blockhash(),
     );
-    svm.send_transaction(tx)
+    let meta = svm
+        .send_transaction(tx)
         .map_err(|e| format!("svm transaction failed: {e:?}"))?;
+    let recovered_memo = recover_settlement_id_from_logs(&meta.logs, executed_memo_bytes.as_deref())?;
 
     let source_after = read_token_account(&svm, &source_token)?;
     let recipient_after = read_token_account(&svm, &recipient_token)?;
@@ -113,7 +119,8 @@ pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, 
         &spec.recipient_owner,
         &spec.mint,
         delivered,
-        spec.recovered_settlement_id.as_deref(),
+        recovered_memo.as_deref(),
+        memo_witness(&recovered_memo),
         [
             witness_entry(
                 &spec.mint,
@@ -141,7 +148,7 @@ pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, 
             vm: Vm::Svm,
             executed,
             reexec_digest: digest,
-            recovered_settlement_id: spec.recovered_settlement_id.clone(),
+            recovered_settlement_id: recovered_memo,
             payer_or_source: Some(source_owner.pubkey().to_string()),
             asset: Some(spec.mint.to_string()),
             amount: executed.then_some(delivered),
@@ -229,6 +236,7 @@ fn digest_svm_leg(
     mint: &Address,
     amount: u64,
     settlement_id: Option<&str>,
+    memo_witness: MemoWitness,
     mut entries: [WitnessEntry; 3],
 ) -> String {
     entries.sort_by(|a, b| a.pubkey.as_ref().cmp(b.pubkey.as_ref()));
@@ -247,6 +255,8 @@ fn digest_svm_leg(
         }
         None => hasher.update([0]),
     }
+    hasher.update([u8::from(memo_witness.present)]);
+    put_bytes(&mut hasher, &memo_witness.bytes);
     for entry in entries {
         put_address(&mut hasher, &entry.pubkey);
         put_address(&mut hasher, &entry.owner);
@@ -259,6 +269,12 @@ fn digest_svm_leg(
     hex_string(&hasher.finalize())
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct MemoWitness {
+    present: bool,
+    bytes: Vec<u8>,
+}
+
 struct WitnessEntry {
     pubkey: Address,
     owner: Address,
@@ -267,6 +283,54 @@ struct WitnessEntry {
     rent_epoch: u64,
     data_hash: [u8; 32],
     decoded_fields: Vec<u8>,
+}
+
+fn memo_witness(recovered_memo: &Option<SettlementId>) -> MemoWitness {
+    match recovered_memo {
+        Some(memo) => MemoWitness {
+            present: true,
+            bytes: memo.as_bytes().to_vec(),
+        },
+        None => MemoWitness::default(),
+    }
+}
+
+fn recover_settlement_id_from_logs(
+    logs: &[String],
+    executed_memo_bytes: Option<&[u8]>,
+) -> Result<Option<SettlementId>, String> {
+    let mut recovered = None;
+    for line in logs {
+        if let Some(rest) = line
+            .find("Memo (len ")
+            .and_then(|start| line.get(start + "Memo (len ".len()..))
+        {
+            let (_, encoded) = rest
+                .split_once("): ")
+                .ok_or_else(|| format!("malformed memo log line: {line}"))?;
+            let memo: String = serde_json::from_str(encoded)
+                .map_err(|e| format!("decode memo log payload failed: {e}: {line}"))?;
+            recovered = Some(memo);
+        }
+    }
+    if recovered.is_some() {
+        return Ok(recovered);
+    }
+
+    let memo_program = memo_v1::id().to_string();
+    let memo_executed = logs
+        .iter()
+        .any(|line| line.contains(&memo_program) && line.ends_with(" success"));
+    if memo_executed {
+        let bytes = executed_memo_bytes.ok_or_else(|| {
+            "memo program reported success but no executed memo instruction bytes were retained".to_string()
+        })?;
+        let memo = std::str::from_utf8(bytes)
+            .map_err(|e| format!("executed memo bytes were not valid UTF-8: {e}"))?;
+        return Ok(Some(memo.to_string()));
+    }
+
+    Ok(None)
 }
 
 fn witness_entry(pubkey: &Address, owner: &Address, raw: &Account, decoded_fields: Vec<u8>) -> WitnessEntry {

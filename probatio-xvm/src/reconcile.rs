@@ -1,12 +1,14 @@
 use sha2::{Digest, Sha256};
 
 use crate::claim::Claim;
-use crate::leg::{ObservedGood, ReconstructedLeg};
+use crate::leg::{ObservedGood, ReconstructedLeg, Vm};
 use crate::verdict::{XvmReceipt, XvmVerdict};
 
 pub fn reconcile(evm_leg: &ReconstructedLeg, svm_leg: &ReconstructedLeg, claim: &Claim) -> XvmReceipt {
     let mut reasons = Vec::new();
-    let verdict = if let Some(reason) = collect_unverifiable(evm_leg, svm_leg) {
+    let verdict = if let Some(reason) = leg_vm_mismatch_reason(evm_leg, svm_leg)
+        .or_else(|| collect_unverifiable(evm_leg, svm_leg))
+    {
         reasons.push(reason);
         XvmVerdict::Unverifiable
     } else if evm_leg.executed ^ svm_leg.executed {
@@ -29,6 +31,16 @@ pub fn reconcile(evm_leg: &ReconstructedLeg, svm_leg: &ReconstructedLeg, claim: 
     }
 }
 
+fn leg_vm_mismatch_reason(evm_leg: &ReconstructedLeg, svm_leg: &ReconstructedLeg) -> Option<String> {
+    if evm_leg.vm != Vm::Evm || svm_leg.vm != Vm::Svm {
+        return Some(format!(
+            "leg VM tags mismatched: expected (Evm, Svm), got ({:?}, {:?})",
+            evm_leg.vm, svm_leg.vm
+        ));
+    }
+    None
+}
+
 fn collect_unverifiable(evm_leg: &ReconstructedLeg, svm_leg: &ReconstructedLeg) -> Option<String> {
     evm_leg
         .unverifiable_reason
@@ -44,7 +56,7 @@ fn collect_unverifiable(evm_leg: &ReconstructedLeg, svm_leg: &ReconstructedLeg) 
 
 fn mismatch_reason(evm_leg: &ReconstructedLeg, svm_leg: &ReconstructedLeg, claim: &Claim) -> Option<String> {
     if !evm_leg.executed && !svm_leg.executed {
-        return Some("neither leg satisfied the claim".to_string());
+        return Some("neither leg executed; v0 classifies this as mismatch rather than half-open".to_string());
     }
 
     if evm_leg.recovered_settlement_id.is_none() || svm_leg.recovered_settlement_id.is_none() {
