@@ -140,6 +140,20 @@ fn evm_binding_absence_caps_spoofed_settlement_at_mismatch() {
 }
 
 #[test]
+fn svm_memo_absence_caps_spoofed_binding_at_mismatch() {
+    let mint = Address::new_unique();
+    let recipient = Address::new_unique();
+    let claim = claim("x", mint, 25, recipient);
+    let matched_evm = real_evm_leg(25, Some("x"), SettlementBindingMode::Slot0);
+    let spoofed_svm = real_svm_leg(mint, 25, recipient, Some("x"), MemoMode::None);
+
+    assert_eq!(spoofed_svm.leg.recovered_settlement_id, None);
+
+    let receipt = reconcile(&matched_evm.leg, &spoofed_svm.leg, &claim);
+    assert_eq!(receipt.verdict, XvmVerdict::Mismatch);
+}
+
+#[test]
 fn unverifiable_precedence_dominates_half_open_and_mismatch() {
     let mint = Address::new_unique();
     let recipient = Address::new_unique();

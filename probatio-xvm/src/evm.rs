@@ -87,6 +87,8 @@ pub fn reconstruct_evm_leg(spec: &EvmPaySpec) -> Result<EvmReconstruction, Strin
         settlement_post,
         U256::from(SLOT_SETTLEMENT_ID),
     )?);
+    let reconstructed_amount = u64::try_from(contract_balance_delta)
+        .map_err(|_| format!("contract balance delta overflowed u64: {contract_balance_delta}"))?;
     let digest = digest_evm_leg(&prestate, &exec.post_state)?;
 
     Ok(EvmReconstruction {
@@ -97,7 +99,7 @@ pub fn reconstruct_evm_leg(spec: &EvmPaySpec) -> Result<EvmReconstruction, Strin
             recovered_settlement_id,
             payer_or_source: Some(format!("{payer:#x}")),
             asset: Some(spec.asset.clone()),
-            amount: Some(contract_balance_delta as u64),
+            amount: Some(reconstructed_amount),
             recipient: Some(format!("{settlement_contract:#x}")),
             observed_good: None,
             unverifiable_reason: None,
