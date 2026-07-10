@@ -46,7 +46,7 @@ pub struct SvmReconstruction {
 }
 
 pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, String> {
-    let _backend = Backend::Svm;
+    let backend = Backend::Svm.as_str();
     let mut svm = LiteSVM::new();
     let source_owner = Keypair::new_from_array(spec.source_owner_seed);
     svm.airdrop(&source_owner.pubkey(), 1_000_000_000)
@@ -149,7 +149,7 @@ pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, 
             observed_good,
             unverifiable_reason: None,
         },
-        backend: "probatio-svm/litesvm",
+        backend,
     })
 }
 

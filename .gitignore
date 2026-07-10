@@ -1,4 +1,5 @@
 /target
+/probatio-xvm/target
 **/*.rs.bk
 *.pdb
 .DS_Store
