@@ -19,14 +19,28 @@ The transform (`build_fixture`) is pure and unit-tested offline in test_capture_
 import json
 import os
 import sys
+import time
+import urllib.error
 import urllib.request
 
 
-def rpc(url, method, params):
+def rpc(url, method, params, retries=5):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req) as r:
-        out = json.load(r)
+    # Some public trace endpoints (e.g. drpc.org) 403 the default urllib User-Agent; send an explicit one.
+    req = urllib.request.Request(
+        url, data=body, headers={"Content-Type": "application/json", "User-Agent": "probatio-gate-d"}
+    )
+    # Free-tier trace endpoints load-balance across backends and flake transiently (429/5xx); retry with backoff.
+    for attempt in range(retries):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                out = json.load(r)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
     if out.get("error"):
         raise SystemExit(f"RPC {method} error: {out['error']}")
     return out["result"]
