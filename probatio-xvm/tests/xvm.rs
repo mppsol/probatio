@@ -1,13 +1,17 @@
 use probatio_xvm::{
-    reconcile, reconstruct_svm_leg, Claim, GoodClaim, Mandate, MemoMode, ReconstructedLeg, SvmTransferSpec,
-    Vm, XvmVerdict,
+    reconcile, reconstruct_evm_leg, reconstruct_svm_leg, Claim, EvmPaySpec, GoodClaim, Mandate, MemoMode,
+    ReconstructedLeg, SettlementBindingMode, SvmTransferSpec, Vm, XvmVerdict,
 };
 use solana_address::Address;
 
+const EVM_PAYER: &str = "0x1000000000000000000000000000000000000001";
+const EVM_SETTLEMENT: &str = "0x2000000000000000000000000000000000000002";
+const EVM_ASSET: &str = "ETH";
+
 fn claim(settlement_id: &str, mint: Address, amount: u64, recipient: Address) -> Claim {
     Claim {
-        payer: "tempo-payer".to_string(),
-        asset: "USDC".to_string(),
+        payer: EVM_PAYER.to_string(),
+        asset: EVM_ASSET.to_string(),
         amount,
         good: GoodClaim {
             spl_mint: mint.to_string(),
@@ -19,8 +23,22 @@ fn claim(settlement_id: &str, mint: Address, amount: u64, recipient: Address) ->
     }
 }
 
-fn evm_leg(executed: bool, amount: u64, settlement_id: Option<&str>) -> ReconstructedLeg {
-    ReconstructedLeg::synthetic_evm_pay(executed, "tempo-payer", "USDC", amount, settlement_id, "pay-leg")
+fn real_evm_leg(
+    amount: u64,
+    settlement_id: Option<&str>,
+    settlement_binding_mode: SettlementBindingMode,
+) -> probatio_xvm::EvmReconstruction {
+    reconstruct_evm_leg(&EvmPaySpec {
+        payer: EVM_PAYER.to_string(),
+        settlement_contract: EVM_SETTLEMENT.to_string(),
+        asset: EVM_ASSET.to_string(),
+        amount,
+        payer_start_balance_wei: 1_000,
+        settlement_start_balance_wei: 0,
+        recovered_settlement_id: settlement_id.map(|id| id.to_string()),
+        settlement_binding_mode,
+    })
+    .expect("real evm reconstruction")
 }
 
 fn real_svm_leg(
@@ -49,23 +67,26 @@ fn five_case_matrix_and_binding_rules_hold() {
     let mint = Address::new_unique();
     let recipient = Address::new_unique();
     let base_claim = claim("settlement-1", mint, 25, recipient);
+    let matched_evm = real_evm_leg(25, Some("settlement-1"), SettlementBindingMode::Slot0);
+    assert_eq!(matched_evm.backend, "evm");
 
     let normal_svm = real_svm_leg(mint, 25, recipient, Some("settlement-1"), MemoMode::SettlementOnly);
     assert_eq!(normal_svm.backend, "svm");
-    let normal = reconcile(&evm_leg(true, 25, Some("settlement-1")), &normal_svm.leg, &base_claim);
+    let normal = reconcile(&matched_evm.leg, &normal_svm.leg, &base_claim);
     assert_eq!(normal.verdict, XvmVerdict::Matched);
 
     let non_delivery_svm = real_svm_leg(mint, 0, recipient, Some("settlement-1"), MemoMode::SettlementOnly);
     let non_delivery = reconcile(
-        &evm_leg(true, 25, Some("settlement-1")),
+        &matched_evm.leg,
         &non_delivery_svm.leg,
         &base_claim,
     );
     assert_eq!(non_delivery.verdict, XvmVerdict::HalfOpen);
 
     let delivered_svm = real_svm_leg(mint, 25, recipient, Some("settlement-1"), MemoMode::SettlementOnly);
+    let empty_pay_evm = real_evm_leg(0, Some("settlement-1"), SettlementBindingMode::Slot0);
     let empty_pay = reconcile(
-        &evm_leg(false, 25, Some("settlement-1")),
+        &empty_pay_evm.leg,
         &delivered_svm.leg,
         &base_claim,
     );
@@ -79,15 +100,12 @@ fn five_case_matrix_and_binding_rules_hold() {
         Some("settlement-1"),
         MemoMode::SettlementOnly,
     );
-    let substitution = reconcile(
-        &evm_leg(true, 25, Some("settlement-1")),
-        &substitution_svm.leg,
-        &base_claim,
-    );
+    let substitution = reconcile(&matched_evm.leg, &substitution_svm.leg, &base_claim);
     assert_eq!(substitution.verdict, XvmVerdict::Mismatch);
 
+    let amount_tamper_evm = real_evm_leg(24, Some("settlement-1"), SettlementBindingMode::Slot0);
     let amount_tamper = reconcile(
-        &evm_leg(true, 24, Some("settlement-1")),
+        &amount_tamper_evm.leg,
         &delivered_svm.leg,
         &base_claim,
     );
@@ -95,36 +113,29 @@ fn five_case_matrix_and_binding_rules_hold() {
 
     let different_ids_svm =
         real_svm_leg(mint, 25, recipient, Some("settlement-2"), MemoMode::SettlementOnly);
-    let different_ids = reconcile(
-        &evm_leg(true, 25, Some("settlement-1")),
-        &different_ids_svm.leg,
-        &base_claim,
-    );
+    let different_ids = reconcile(&matched_evm.leg, &different_ids_svm.leg, &base_claim);
     assert_eq!(different_ids.verdict, XvmVerdict::Mismatch);
 
     let unbound_svm = real_svm_leg(mint, 25, recipient, None, MemoMode::None);
-    let unbound = reconcile(&evm_leg(true, 25, Some("settlement-1")), &unbound_svm.leg, &base_claim);
+    let unbound = reconcile(&matched_evm.leg, &unbound_svm.leg, &base_claim);
     assert_eq!(unbound.verdict, XvmVerdict::Mismatch);
 
     let wrong_claim = claim("claim-says-other", mint, 25, recipient);
-    let wrong_claim_binding = reconcile(
-        &evm_leg(true, 25, Some("settlement-1")),
-        &normal_svm.leg,
-        &wrong_claim,
-    );
+    let wrong_claim_binding = reconcile(&matched_evm.leg, &normal_svm.leg, &wrong_claim);
     assert_eq!(wrong_claim_binding.verdict, XvmVerdict::Mismatch);
 }
 
 #[test]
-fn memo_absence_caps_spoofed_binding_at_mismatch() {
+fn evm_binding_absence_caps_spoofed_settlement_at_mismatch() {
     let mint = Address::new_unique();
     let recipient = Address::new_unique();
     let claim = claim("x", mint, 25, recipient);
+    let spoofed_evm = real_evm_leg(25, Some("x"), SettlementBindingMode::None);
+    let svm = real_svm_leg(mint, 25, recipient, Some("x"), MemoMode::SettlementOnly);
 
-    let spoofed_spec_leg = real_svm_leg(mint, 25, recipient, Some("x"), MemoMode::None);
-    assert_eq!(spoofed_spec_leg.leg.recovered_settlement_id, None);
+    assert_eq!(spoofed_evm.leg.recovered_settlement_id, None);
 
-    let receipt = reconcile(&evm_leg(true, 25, Some("x")), &spoofed_spec_leg.leg, &claim);
+    let receipt = reconcile(&spoofed_evm.leg, &svm.leg, &claim);
     assert_eq!(receipt.verdict, XvmVerdict::Mismatch);
 }
 
