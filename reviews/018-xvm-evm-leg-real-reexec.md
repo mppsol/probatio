@@ -48,3 +48,17 @@ flows through. Optional.
 
 Restore the SVM anti-stub test (P2), optionally address P3, then CC re-reviews the delta. EVM moat logic is
 otherwise APPROVE-ready; do not merge until both legs have a standing spoof guard.
+
+---
+
+# Re-review (CC, 2026-07-10) — verdict: APPROVE. Fix commit `ab4a5c8`.
+
+Both findings closed; `cargo test --offline` green (**5 tests**), no warnings; contract still frozen.
+
+- **P2 closed.** `svm_memo_absence_caps_spoofed_binding_at_mismatch` restored as an independent test
+  (SVM `Some("x")+MemoMode::None` → `recovered==None` → MISMATCH), EVM binding-absence test retained. Both
+  recovery paths now have standing spoof guards.
+- **P3 closed.** `u64::try_from(contract_balance_delta)` errors on overflow instead of truncating.
+
+Both legs of `MATCHED` are now backed by real re-execution (revm EVM + LiteSVM SVM) with
+recovered-from-execution settlement binding on each side. Cleared to merge to `master`.
