@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
@@ -14,13 +15,13 @@ const ESCROW_RUNTIME_HEX: &str = "36602010600d576000356000555b3460015500";
 const SLOT_SETTLEMENT_ID: u64 = 0;
 const SLOT_AMOUNT: u64 = 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SettlementBindingMode {
     None,
     Slot0,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvmPaySpec {
     pub payer: String,
     pub settlement_contract: String,

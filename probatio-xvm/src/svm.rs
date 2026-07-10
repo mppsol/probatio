@@ -1,5 +1,6 @@
 use litesvm::LiteSVM;
 use probatio_svm_harness::Backend;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use solana_account::Account;
 use solana_address::Address;
@@ -20,13 +21,13 @@ use crate::claim::SettlementId;
 use crate::leg::{ObservedGood, ReconstructedLeg, Vm};
 use crate::reconcile::hex_string;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MemoMode {
     None,
     SettlementOnly,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SvmTransferSpec {
     pub source_owner_seed: [u8; 32],
     pub recipient_owner: Address,

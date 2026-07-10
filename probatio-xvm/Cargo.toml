@@ -9,6 +9,7 @@ description = "probatio cross-VM receipt core — native XVM verdicts, SVM goods
 # probatio-evm.
 
 [dependencies]
+ed25519-dalek = "2"
 intentio-reexec = { path = "../../intentio/crates/intentio-reexec" }
 litesvm = "0.13.0"
 probatio-evm = { path = "../probatio-evm" }
@@ -27,3 +28,4 @@ solana-signer = "3.0.0"
 solana-transaction = { version = "3.1.0", features = ["verify"] }
 spl-memo-interface = "2.0.0"
 spl-token-interface = "3.0.0"
+tiny_http = "0.12"

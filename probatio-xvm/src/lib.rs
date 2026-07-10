@@ -1,3 +1,4 @@
+pub mod attest;
 pub mod claim;
 pub mod evm;
 pub mod leg;
@@ -5,6 +6,7 @@ pub mod reconcile;
 pub mod svm;
 pub mod verdict;
 
+pub use attest::{attest, verify, AttestRequest, SignedReceipt};
 pub use claim::{Claim, GoodClaim, Mandate, SettlementId};
 pub use evm::{
     reconstruct_evm_leg, EvmPaySpec, EvmReconstruction, SettlementBindingMode,
