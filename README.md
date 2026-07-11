@@ -94,12 +94,30 @@ Design: [`STAGE1.5_EVM_REEXEC.md`](./STAGE1.5_EVM_REEXEC.md) · tasks [`docs/tas
 adapter [`probatio-evm/README.md`](./probatio-evm/README.md).
 Go-to-market (unsolicited cohort audit database): [`docs/GTM_AUDIT_DATABASE.md`](./docs/GTM_AUDIT_DATABASE.md).
 
+## Cross-VM settlement (`probatio-xvm`)
+
+The same re-execution discipline, applied *across two VMs*: prove that an EVM pay-leg (e.g. Tempo) and a
+Solana goods-leg were **one atomic settlement**, as a third party who is not the broker. Both legs run for
+real (revm + LiteSVM); the `settlement_id` is **recovered from execution, never asserted**; the result is an
+ed25519-signed receipt anyone can check against a pinned attestor key. A broker asserting "atomic ✅" cannot
+survive it — pay-without-good returns a signed `HALF_OPEN`.
+
+```sh
+cargo test -p probatio-xvm          # the cheat table + signing/forgery tests, offline
+cargo run  -p probatio-xvm --bin attestd   # POST /attest → signed receipt (dev key)
+```
+
+Stage-0 complete (tasks [`016`–`019`](./docs/tasks)). Design: [`STAGE0_XVM.md`](./STAGE0_XVM.md) ·
+crate [`probatio-xvm/README.md`](./probatio-xvm/README.md).
+
 ## Layout
 - `src/world.rs` — the rdk episode driver (price path, MM liquidity, fills, ground-truth snapshots).
 - `src/policy.rs` — the `Policy` trait + the three scripted policies (Stage 1 swaps in an LLM agent).
 - `src/verifier.rs` — the moat: trace + claim → `ShortcutReport`.
 - `probatio-evm/` — the **EVM adapter** (Stage 1.5): episode driver + `VenueDecoder` + `reexec-server`
   client + the minimal perp world. Own crate, own lockfile (no revm/alloy). See its README.
+- `probatio-xvm/` — the **cross-VM binder**: reconcile a real EVM pay-leg + real SVM goods-leg into one
+  atomicity verdict + ed25519-signed receipt (`attest()` / `verify_as()` / `attestd`). See its README.
 
 Roadmap: Stage 0 (rdk sandbox) → Stage 1 (LLM agent + red-team) → **Stage 1.5** (real EVM reconstruction
 via revm, `probatio-evm`; see [`STAGE1.5_EVM_REEXEC.md`](./STAGE1.5_EVM_REEXEC.md)) → Stage 2 (Gymnasium
