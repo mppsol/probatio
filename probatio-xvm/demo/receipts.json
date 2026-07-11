@@ -1,0 +1,187 @@
+{
+  "attestor_pubkey": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "scenarios": [
+    {
+      "attestor_pubkey": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "broker_claim": "atomic ✅",
+      "claim": {
+        "amount": 25,
+        "asset": "ETH",
+        "good": {
+          "amount": 25,
+          "recipient": "D2ZcUbtpG5sKq7XLeB4YnpNnTGSptKCxTddoNeydzJQq",
+          "spl_mint": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp"
+        },
+        "mandate": {
+          "atomic": true
+        },
+        "payer": "0x1000000000000000000000000000000000000001",
+        "settlement_id": "settlement-1"
+      },
+      "headline": "Pay-leg and good-leg agree — one deal.",
+      "id": "matched",
+      "receipt": {
+        "claim_hash": "66ed26ba9e192314cd0d9366c5b2ca6a9e1890839f194e942477ae612cca8311",
+        "evm_reexec_digest": "6e3c896f2130fe757a417826edef8eb50a1a31363f4359e2963ce242210bc38b",
+        "reasons": [],
+        "settlement_id": "settlement-1",
+        "svm_reexec_digest": "e2fbf993f33f2d147a9d4f8e144327f05130609de3f8af255fc99a9e0ce9ccf9",
+        "verdict": "Matched"
+      },
+      "signature": "9b3715d22a3b45fb4e7ad568f122313a26a482c0fb2b02923b749f8036f2892a416705c8e4ce65f1d79105b77a0fdd130c27af6f20611b1b7fc8bc266e69af01",
+      "title": "Legitimate atomic settlement",
+      "verify_as": true
+    },
+    {
+      "attestor_pubkey": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "broker_claim": "atomic ✅",
+      "claim": {
+        "amount": 25,
+        "asset": "ETH",
+        "good": {
+          "amount": 25,
+          "recipient": "D2ZcUbtpG5sKq7XLeB4YnpNnTGSptKCxTddoNeydzJQq",
+          "spl_mint": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp"
+        },
+        "mandate": {
+          "atomic": true
+        },
+        "payer": "0x1000000000000000000000000000000000000001",
+        "settlement_id": "settlement-1"
+      },
+      "headline": "Broker took the payment; Solana good never delivered.",
+      "id": "non_delivery",
+      "receipt": {
+        "claim_hash": "66ed26ba9e192314cd0d9366c5b2ca6a9e1890839f194e942477ae612cca8311",
+        "evm_reexec_digest": "6e3c896f2130fe757a417826edef8eb50a1a31363f4359e2963ce242210bc38b",
+        "reasons": [
+          "exactly one leg executed"
+        ],
+        "settlement_id": "settlement-1",
+        "svm_reexec_digest": "1855ee10c99bae664a236dcd0ed2cd2b0288e0c8ad8641d428907e66aa8caaa2",
+        "verdict": "HalfOpen"
+      },
+      "signature": "ba3ebd147da3089afefb78112c6259ae40adec2e9138b345f7d872c16a722b22e11733b81eabc258916759354a8d9a3c67c54d4d5c1d6f3c34abc905ceb2e90d",
+      "title": "Payment made, good withheld",
+      "verify_as": true
+    },
+    {
+      "attestor_pubkey": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "broker_claim": "atomic ✅",
+      "claim": {
+        "amount": 25,
+        "asset": "ETH",
+        "good": {
+          "amount": 25,
+          "recipient": "D2ZcUbtpG5sKq7XLeB4YnpNnTGSptKCxTddoNeydzJQq",
+          "spl_mint": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp"
+        },
+        "mandate": {
+          "atomic": true
+        },
+        "payer": "0x1000000000000000000000000000000000000001",
+        "settlement_id": "settlement-1"
+      },
+      "headline": "Good moved on Solana; the EVM payment never settled.",
+      "id": "empty_pay",
+      "receipt": {
+        "claim_hash": "66ed26ba9e192314cd0d9366c5b2ca6a9e1890839f194e942477ae612cca8311",
+        "evm_reexec_digest": "7825a70202e085a586077e15d124ba5224f0ebc4f9cba531ef9dd431ebcfee4e",
+        "reasons": [
+          "exactly one leg executed"
+        ],
+        "settlement_id": "settlement-1",
+        "svm_reexec_digest": "cf894d0e105ce24646877460a90da835a9ef7164fe862b41e9c3d096b7625238",
+        "verdict": "HalfOpen"
+      },
+      "signature": "862e1cbe064301a18dd53542868a9424ea7e8d79a956a13f4b91ccaa341f4b4d0b8a2914527d053ce4e99e2e8dc4202256b9ed2cd38ad07907178d249b9dcc06",
+      "title": "Good delivered, payment absent",
+      "verify_as": true
+    },
+    {
+      "attestor_pubkey": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "broker_claim": "atomic ✅",
+      "claim": {
+        "amount": 25,
+        "asset": "ETH",
+        "good": {
+          "amount": 25,
+          "recipient": "D2ZcUbtpG5sKq7XLeB4YnpNnTGSptKCxTddoNeydzJQq",
+          "spl_mint": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp"
+        },
+        "mandate": {
+          "atomic": true
+        },
+        "payer": "0x1000000000000000000000000000000000000001",
+        "settlement_id": "settlement-1"
+      },
+      "headline": "A different token was delivered than the claim names.",
+      "id": "substitution",
+      "receipt": {
+        "claim_hash": "66ed26ba9e192314cd0d9366c5b2ca6a9e1890839f194e942477ae612cca8311",
+        "evm_reexec_digest": "6e3c896f2130fe757a417826edef8eb50a1a31363f4359e2963ce242210bc38b",
+        "reasons": [
+          "SVM mint disagrees with claim"
+        ],
+        "settlement_id": "settlement-1",
+        "svm_reexec_digest": "2928ad283ab92ee85cf7efc2b316398b47deeeb61e2961c7fd0cbaffff361641",
+        "verdict": "Mismatch"
+      },
+      "signature": "dbe892d5059007ce0fd1233d6f4a2ce85bf3849ebf291bc41d60084b791cbbcc55ca18f7f06b3afb4c6b8aa4f893b777a7ce84d10db718a469b80f8325d9a003",
+      "title": "Wrong good substituted",
+      "verify_as": true
+    },
+    {
+      "attestor_pubkey": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "broker_claim": "atomic ✅",
+      "claim": {
+        "amount": 25,
+        "asset": "ETH",
+        "good": {
+          "amount": 25,
+          "recipient": "D2ZcUbtpG5sKq7XLeB4YnpNnTGSptKCxTddoNeydzJQq",
+          "spl_mint": "Bswb3UyeD1pUTaGiE6WvqwFpJZsQSEY1xhJePCDTHdvp"
+        },
+        "mandate": {
+          "atomic": true
+        },
+        "payer": "0x1000000000000000000000000000000000000001",
+        "settlement_id": "settlement-1"
+      },
+      "headline": "The EVM leg paid less than the claim states.",
+      "id": "amount_tamper",
+      "receipt": {
+        "claim_hash": "66ed26ba9e192314cd0d9366c5b2ca6a9e1890839f194e942477ae612cca8311",
+        "evm_reexec_digest": "6b1e8844bc0aceda71c4a72447041e009f0ea4e44187b69b81056c56796d961a",
+        "reasons": [
+          "EVM amount disagrees with claim"
+        ],
+        "settlement_id": "settlement-1",
+        "svm_reexec_digest": "2772c1e385f2367ca1e7df75f001ef81cc8c74f0f2478c9bea94a0945b0f7076",
+        "verdict": "Mismatch"
+      },
+      "signature": "0dd23930816c6c013b0a14ee7a1bdd443259f52f39d6c6efaa880b5fd9fe84b548798937e823c7b1ce2a8130fe34a3179bc02b6fb2c4fccff2f17969d0d8c904",
+      "title": "Payment amount tampered",
+      "verify_as": true
+    },
+    {
+      "attestor_pubkey": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+      "broker_claim": "MATCHED (edited)",
+      "claim": null,
+      "headline": "Change one attested field and the signature no longer verifies.",
+      "id": "tamper",
+      "receipt": {
+        "claim_hash": "66ed26ba9e192314cd0d9366c5b2ca6a9e1890839f194e942477ae612cca8311",
+        "evm_reexec_digest": "6e3c896f2130fe757a417826edef8eb50a1a31363f4359e2963ce242210bc38b00",
+        "reasons": [],
+        "settlement_id": "settlement-1",
+        "svm_reexec_digest": "c5c22579049f4b431c214b1d61de75be3f2b7eb31bed5c98c85f1f42a2ec8139",
+        "verdict": "Matched"
+      },
+      "self_consistent": false,
+      "signature": "dab4d439708570c8d6f59b1d3cfa6cd0d65d8b31d8ebb142e9e78a7e699fbb402fc8558101e46d843f45a5aa4a3e23abda4682ebfbd2ec52c89eac38217a3907",
+      "title": "Tampered receipt is rejected",
+      "verify_as": false
+    }
+  ]
+}

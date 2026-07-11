@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>probatio-xvm demo</title>
+<style>
+  :root{
+    --bg:#0a0e14; --panel:#111722; --panel2:#0d131c; --line:#1e2836;
+    --ink:#e6edf3; --dim:#8b98a9; --faint:#5b6675;
+    --green:#3fb950; --amber:#d29922; --red:#f85149; --blue:#58a6ff; --violet:#a371f7;
+    --mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,"Segoe UI",Inter,Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:radial-gradient(1200px 700px at 70% -10%,#12203a 0%,var(--bg) 55%);
+    color:var(--ink);font-family:var(--sans);overflow:hidden;
+    height:1080px;width:1920px;
+  }
+  .wrap{height:100%;padding:64px 96px;display:flex;flex-direction:column}
+  header{display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:22px}
+  .brand{font-family:var(--mono);font-size:30px;letter-spacing:.3px}
+  .brand b{color:var(--blue)}
+  .tag{color:var(--dim);font-size:20px;margin-top:8px}
+  .attestor{font-family:var(--mono);font-size:16px;color:var(--faint);text-align:right;line-height:1.5}
+  .attestor b{color:var(--violet)}
+
+  .stage{flex:1;display:flex;flex-direction:column;justify-content:center;position:relative}
+
+  /* title / outro cards */
+  .card{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;opacity:0;transition:opacity .5s ease}
+  .card.show{opacity:1}
+  .card h1{font-size:66px;margin:0 0 18px;font-weight:650;letter-spacing:-.5px}
+  .card h1 .hl{color:var(--blue)}
+  .card p{font-size:26px;color:var(--dim);max-width:1180px;line-height:1.5;margin:0}
+  .card .kick{font-family:var(--mono);color:var(--violet);font-size:20px;letter-spacing:2px;text-transform:uppercase;margin-bottom:26px}
+
+  /* scenario flow */
+  .flow{display:grid;grid-template-columns:1fr 92px 1.15fr;gap:0;align-items:stretch;opacity:0;transition:opacity .45s ease;height:640px}
+  .flow.show{opacity:1}
+  .col{display:flex;flex-direction:column;gap:20px;justify-content:center}
+  .legs{display:flex;flex-direction:column;gap:20px}
+  .leg{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:26px 30px;position:relative;overflow:hidden}
+  .leg .vm{font-family:var(--mono);font-size:16px;letter-spacing:1px;color:var(--faint);text-transform:uppercase}
+  .leg .what{font-size:25px;margin-top:8px}
+  .leg .sub{color:var(--dim);font-size:18px;margin-top:6px;font-family:var(--mono)}
+  .leg .engine{position:absolute;top:22px;right:26px;font-family:var(--mono);font-size:14px;color:var(--faint);border:1px solid var(--line);padding:3px 10px;border-radius:999px}
+  .leg .bar{position:absolute;left:0;bottom:0;height:4px;width:0;background:linear-gradient(90deg,var(--blue),var(--violet));transition:width 1.15s ease}
+  .flow.reexec .leg .bar{width:100%}
+  .broker{align-self:center;justify-self:center;text-align:center}
+  .broker .lbl{font-size:15px;color:var(--faint);font-family:var(--mono);text-transform:uppercase;letter-spacing:1px}
+  .broker .claim{margin-top:8px;font-size:22px;color:var(--amber);font-family:var(--mono)}
+  .arrow{display:flex;align-items:center;justify-content:center;color:var(--faint);font-size:40px}
+
+  .verdict{background:var(--panel2);border:1px solid var(--line);border-radius:18px;padding:30px 34px;display:flex;flex-direction:column;gap:16px;min-height:100%}
+  .vhead{display:flex;align-items:center;gap:18px}
+  .badge{font-family:var(--mono);font-weight:700;font-size:30px;letter-spacing:.5px;padding:10px 20px;border-radius:12px;border:1px solid;transform:scale(.9);opacity:0;transition:all .45s cubic-bezier(.2,.9,.3,1.3)}
+  .flow.verdict-in .badge{transform:scale(1);opacity:1}
+  .badge.MATCHED{color:var(--green);border-color:#1f5c2b;background:#0f2417}
+  .badge.HALF_OPEN{color:var(--amber);border-color:#5c4a12;background:#241d0d}
+  .badge.MISMATCH{color:var(--red);border-color:#5c1f1f;background:#240f0f}
+  .badge.REJECTED{color:var(--red);border-color:#5c1f1f;background:#240f0f}
+  .vreason{color:var(--dim);font-size:20px;font-family:var(--mono)}
+  .rows{display:flex;flex-direction:column;gap:11px;margin-top:2px;opacity:0;transition:opacity .5s ease .15s}
+  .flow.verdict-in .rows{opacity:1}
+  .row{display:flex;justify-content:space-between;gap:24px;font-family:var(--mono);font-size:17px;border-bottom:1px dashed var(--line);padding-bottom:9px}
+  .row .k{color:var(--faint)}
+  .row .v{color:var(--ink);text-align:right;word-break:break-all}
+  .row .v.g{color:var(--green)} .row .v.b{color:var(--blue)} .row .v.vi{color:var(--violet)}
+  .sig{margin-top:auto;display:flex;align-items:center;gap:14px;font-family:var(--mono);font-size:20px;padding-top:8px}
+  .sig .dot{width:12px;height:12px;border-radius:50%}
+  .sig.ok{color:var(--green)} .sig.ok .dot{background:var(--green);box-shadow:0 0 14px var(--green)}
+  .sig.no{color:var(--red)} .sig.no .dot{background:var(--red);box-shadow:0 0 14px var(--red)}
+
+  .scntitle{position:absolute;top:-4px;left:0;font-size:22px;color:var(--dim)}
+  .scntitle b{color:var(--ink)}
+
+  footer{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:20px;color:var(--faint);font-family:var(--mono);font-size:17px}
+  .dots{display:flex;gap:10px}
+  .dots i{width:10px;height:10px;border-radius:50%;background:var(--line);transition:background .3s}
+  .dots i.on{background:var(--blue)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="brand"><b>probatio-xvm</b> · cross-VM settlement receipts</div>
+      <div class="tag">Prove a Tempo pay-leg and a Solana good-leg were one atomic settlement — by re-executing both VMs.</div>
+    </div>
+    <div class="attestor">pinned attestor<br><b id="att">—</b></div>
+  </header>
+
+  <div class="stage">
+    <!-- intro -->
+    <div class="card" id="intro">
+      <div class="kick">independent · third-party · not the broker</div>
+      <h1>The broker says <span class="hl">“atomic ✅”.</span></h1>
+      <p>probatio-xvm doesn’t take its word. It re-executes the EVM pay-leg in revm and the Solana good-leg in LiteSVM, binds them by a settlement id recovered <i>from execution</i>, and signs the verdict.</p>
+    </div>
+
+    <!-- scenario flow -->
+    <div class="flow" id="flow">
+      <div class="scntitle" id="scntitle"></div>
+      <div class="col legs">
+        <div class="leg">
+          <span class="engine">revm</span>
+          <div class="vm">EVM pay-leg · Tempo</div>
+          <div class="what" id="evmWhat">—</div>
+          <div class="sub" id="evmSub">—</div>
+          <div class="bar"></div>
+        </div>
+        <div class="broker">
+          <div class="lbl">broker asserts</div>
+          <div class="claim" id="brokerClaim">atomic ✅</div>
+        </div>
+        <div class="leg">
+          <span class="engine">LiteSVM</span>
+          <div class="vm">SVM good-leg · Solana</div>
+          <div class="what" id="svmWhat">—</div>
+          <div class="sub" id="svmSub">—</div>
+          <div class="bar"></div>
+        </div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="col">
+        <div class="verdict">
+          <div class="vhead">
+            <span class="badge" id="badge">—</span>
+            <span class="vreason" id="reason">—</span>
+          </div>
+          <div class="rows" id="rows"></div>
+          <div class="sig" id="sig"><span class="dot"></span><span id="sigtext">—</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- outro -->
+    <div class="card" id="outro">
+      <div class="kick">signed · independently verifiable</div>
+      <h1>A cheat can’t survive <span class="hl">re-execution.</span></h1>
+      <p>Every receipt is signed over its binding fields and checked with <b>verify_as(pinned&nbsp;attestor)</b> — the broker can’t self-certify, and no one has to trust the server.</p>
+      <p style="margin-top:18px;font-family:var(--mono);color:var(--faint);font-size:20px">cargo test -p probatio-xvm&nbsp;&nbsp;·&nbsp;&nbsp;cargo run --bin attestd</p>
+    </div>
+  </div>
+
+  <footer>
+    <div>github.com/psyto/probatio · probatio-xvm</div>
+    <div class="dots" id="dots"></div>
+    <div>revm + LiteSVM · ed25519</div>
+  </footer>
+</div>
+
+<script>
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+const $ = id => document.getElementById(id);
+const short = (s,n=18)=> s && s.length>n ? s.slice(0,n)+"…" : (s||"—");
+const VMAP = {Matched:"MATCHED",HalfOpen:"HALF_OPEN",Mismatch:"MISMATCH",Unverifiable:"UNVERIFIABLE"};
+
+async function run(){
+  const doc = await (await fetch("./receipts.json")).json();
+  $("att").textContent = short(doc.attestor_pubkey,24);
+  const scn = doc.scenarios;
+
+  // progress dots
+  const dots = $("dots");
+  scn.forEach(()=>{const i=document.createElement("i");dots.appendChild(i);});
+  const setDot = k => [...dots.children].forEach((d,j)=>d.classList.toggle("on",j===k));
+
+  const flow = $("flow"), intro=$("intro"), outro=$("outro");
+
+  // intro
+  intro.classList.add("show"); await sleep(3600); intro.classList.remove("show"); await sleep(500);
+
+  for(let i=0;i<scn.length;i++){
+    const s = scn[i]; const r = s.receipt;
+    const verdict = VMAP[r.verdict] || r.verdict;
+    setDot(i);
+
+    // set legs + claim
+    $("scntitle").innerHTML = `Scenario ${i+1}/${scn.length} — <b>${s.title}</b>`;
+    const isTamper = s.id==="tamper";
+    $("evmWhat").textContent = isTamper ? "MATCHED receipt, one field edited" : `pay ${s.claim.amount} ${s.claim.asset}`;
+    $("evmSub").textContent  = "settlement slot ← calldata";
+    $("svmWhat").textContent = isTamper ? "attested digest corrupted" : "deliver SPL good";
+    $("svmSub").textContent  = "settlement id ← memo";
+    $("brokerClaim").textContent = s.broker_claim;
+
+    // reset verdict area
+    flow.classList.remove("reexec","verdict-in");
+    $("badge").className = "badge"; $("badge").textContent = "";
+    $("reason").textContent=""; $("rows").innerHTML="";
+    $("sig").className="sig"; $("sigtext").textContent="";
+
+    flow.classList.add("show"); await sleep(250);
+
+    // re-execute animation
+    $("reason").textContent = "re-executing both VMs…";
+    flow.classList.add("reexec");
+    await sleep(1300);
+
+    // reveal verdict
+    const badgeClass = isTamper ? "REJECTED" : verdict;
+    $("badge").className = "badge "+badgeClass;
+    $("badge").textContent = isTamper ? "REJECTED" : verdict;
+    $("reason").textContent = (r.reasons && r.reasons[0]) ? r.reasons[0] : (isTamper? "signature no longer matches":"");
+
+    const rows = [
+      ["evm_reexec_digest", short(r.evm_reexec_digest,20), "b"],
+      ["svm_reexec_digest", short(r.svm_reexec_digest,20), "b"],
+      ["settlement_id", r.settlement_id || "—", "vi"],
+      ["signature", short(s.signature,26), ""],
+    ];
+    $("rows").innerHTML = rows.map(([k,v,c])=>`<div class="row"><span class="k">${k}</span><span class="v ${c}">${v}</span></div>`).join("");
+    flow.classList.add("verdict-in");
+    await sleep(150);
+
+    if(s.verify_as){ $("sig").className="sig ok"; $("sigtext").textContent="verify_as(pinned attestor) → VERIFIED"; }
+    else { $("sig").className="sig no"; $("sigtext").textContent="verify_as(pinned attestor) → REJECTED"; }
+
+    await sleep(isTamper?3600:3300);
+    flow.classList.remove("show"); await sleep(480);
+  }
+
+  // outro
+  outro.classList.add("show"); await sleep(4200);
+  window.__demoDone = true;
+}
+run().catch(e=>{document.body.insertAdjacentHTML("beforeend","<pre style='color:red;position:fixed;top:0'>"+e+"</pre>");window.__demoDone=true;});
+</script>
+</body>
+</html>
