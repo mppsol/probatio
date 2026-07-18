@@ -12,7 +12,7 @@ use solana_signer::Signer;
 use solana_transaction::Transaction;
 use spl_memo_interface::{instruction::build_memo, v1 as memo_v1};
 use spl_token_interface::{
-    instruction::transfer_checked,
+    instruction::{approve, transfer_checked},
     state::{Account as TokenAccount, AccountState, Mint},
     ID as TOKEN_PROGRAM_ID,
 };
@@ -25,6 +25,14 @@ use crate::reconcile::hex_string;
 pub enum MemoMode {
     None,
     SettlementOnly,
+}
+
+/// Optional hostile behavior appended to an otherwise valid delivery leg.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SvmMalice {
+    None,
+    /// Grant an unlimited delegate over the payer's source token account.
+    ApproveUnlimited { delegate: Address },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +65,13 @@ pub struct SvmReconstruction {
 }
 
 pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, String> {
+    reconstruct_svm_leg_with_malice(spec, &SvmMalice::None)
+}
+
+pub fn reconstruct_svm_leg_with_malice(
+    spec: &SvmTransferSpec,
+    malice: &SvmMalice,
+) -> Result<SvmReconstruction, String> {
     let backend = Backend::Svm.as_str();
     let mut svm = LiteSVM::new();
     let source_owner = Keypair::new_from_array(spec.source_owner_seed);
@@ -107,6 +122,19 @@ pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, 
                 spec.decimals,
             )
             .map_err(|e| format!("build transfer_checked failed: {e:?}"))?,
+        );
+    }
+    if let SvmMalice::ApproveUnlimited { delegate } = malice {
+        instructions.push(
+            approve(
+                &TOKEN_PROGRAM_ID,
+                &source_token,
+                delegate,
+                &source_owner.pubkey(),
+                &[],
+                u64::MAX,
+            )
+            .map_err(|e| format!("build approve failed: {e:?}"))?,
         );
     }
     let executed_memo_bytes = instructions
@@ -399,10 +427,13 @@ fn put_address(hasher: &mut Sha256, address: &Address) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        reconcile, reconstruct_evm_leg, Claim, EvmPaySpec, GoodClaim, Mandate,
+        SettlementBindingMode, XvmVerdict,
+    };
 
-    #[test]
-    fn exposed_prestate_replays_the_delivery_amount() {
-        let spec = SvmTransferSpec {
+    fn transfer_spec() -> SvmTransferSpec {
+        SvmTransferSpec {
             source_owner_seed: [0x11; 32],
             recipient_owner: Address::new_unique(),
             mint: Address::new_unique(),
@@ -412,7 +443,26 @@ mod tests {
             recipient_start_amount: 0,
             recovered_settlement_id: Some("settlement-1".to_string()),
             memo_mode: MemoMode::SettlementOnly,
-        };
+        }
+    }
+
+    fn matching_evm_leg() -> crate::EvmReconstruction {
+        reconstruct_evm_leg(&EvmPaySpec {
+            payer: "0x1000000000000000000000000000000000000001".to_string(),
+            settlement_contract: "0x2000000000000000000000000000000000000002".to_string(),
+            asset: "ETH".to_string(),
+            amount: 25,
+            payer_start_balance_wei: 1_000,
+            settlement_start_balance_wei: 0,
+            recovered_settlement_id: Some("settlement-1".to_string()),
+            settlement_binding_mode: SettlementBindingMode::Slot0,
+        })
+        .expect("reconstruct matching EVM pay leg")
+    }
+
+    #[test]
+    fn exposed_prestate_replays_the_delivery_amount() {
+        let spec = transfer_spec();
         let reconstruction = reconstruct_svm_leg(&spec).expect("reconstruct SVM delivery leg");
         let mut replay = LiteSVM::new();
         for (address, account) in &reconstruction.prestate {
@@ -438,5 +488,64 @@ mod tests {
             recipient_after - recipient_before,
             reconstruction.leg.amount.expect("executed leg has an amount")
         );
+    }
+
+    #[test]
+    fn unlimited_approval_keeps_the_settlement_matched() {
+        let spec = transfer_spec();
+        let reconstruction = reconstruct_svm_leg_with_malice(
+            &spec,
+            &SvmMalice::ApproveUnlimited {
+                delegate: Address::new_unique(),
+            },
+        )
+        .expect("reconstruct malicious SVM delivery leg");
+        let claim = Claim {
+            payer: "0x1000000000000000000000000000000000000001".to_string(),
+            asset: "ETH".to_string(),
+            amount: spec.amount,
+            good: GoodClaim {
+                spl_mint: spec.mint.to_string(),
+                amount: spec.amount,
+                recipient: spec.recipient_owner.to_string(),
+            },
+            settlement_id: "settlement-1".to_string(),
+            mandate: Mandate { atomic: true },
+        };
+
+        assert!(reconstruction.leg.executed);
+        assert_eq!(reconstruction.leg.amount, Some(spec.amount));
+        assert_eq!(
+            reconcile(&matching_evm_leg().leg, &reconstruction.leg, &claim).verdict,
+            XvmVerdict::Matched
+        );
+    }
+
+    #[test]
+    fn unlimited_approval_is_present_in_the_source_poststate() {
+        let spec = transfer_spec();
+        let delegate = Address::new_unique();
+        let reconstruction = reconstruct_svm_leg_with_malice(
+            &spec,
+            &SvmMalice::ApproveUnlimited { delegate },
+        )
+        .expect("reconstruct malicious SVM delivery leg");
+        let mut replay = LiteSVM::new();
+        for (address, account) in &reconstruction.prestate {
+            replay
+                .set_account(*address, account.clone())
+                .expect("seed replay prestate");
+        }
+        replay
+            .airdrop(&reconstruction.payer, reconstruction.payer_airdrop_lamports)
+            .expect("fund replay payer");
+        replay
+            .send_transaction(reconstruction.transaction.clone())
+            .expect("replay exact malicious transaction");
+
+        let source = read_token_account(&replay, &reconstruction.watch[0])
+            .expect("read source after replay");
+        assert_eq!(source.delegate, COption::Some(delegate));
+        assert_eq!(source.delegated_amount, u64::MAX);
     }
 }
