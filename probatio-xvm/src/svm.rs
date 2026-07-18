@@ -44,13 +44,25 @@ pub struct SvmTransferSpec {
 pub struct SvmReconstruction {
     pub leg: ReconstructedLeg,
     pub backend: &'static str,
+    /// Exact signed transaction executed during reconstruction.
+    pub transaction: Transaction,
+    /// Seeded accounts immediately before the transaction executes.
+    pub prestate: Vec<(Address, Account)>,
+    /// Fee payer used by `transaction`.
+    pub payer: Address,
+    /// Lamports airdropped to `payer` before the captured prestate.
+    pub payer_airdrop_lamports: u64,
+    /// User-owned token accounts whose state a replay consumer should judge.
+    pub watch: Vec<Address>,
 }
 
 pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, String> {
     let backend = Backend::Svm.as_str();
     let mut svm = LiteSVM::new();
     let source_owner = Keypair::new_from_array(spec.source_owner_seed);
-    svm.airdrop(&source_owner.pubkey(), 1_000_000_000)
+    let payer = source_owner.pubkey();
+    let payer_airdrop_lamports = 1_000_000_000;
+    svm.airdrop(&payer, payer_airdrop_lamports)
         .map_err(|e| format!("airdrop source owner failed: {e:?}"))?;
 
     let source_token = Address::new_unique();
@@ -65,6 +77,16 @@ pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, 
         spec.recipient_owner,
         spec.recipient_start_amount,
     )?;
+    let prestate = [spec.mint, source_token, recipient_token]
+        .into_iter()
+        .map(|address| {
+            let account = svm
+                .get_account(&address)
+                .expect("seeded prestate account exists");
+            (address, account)
+        })
+        .collect();
+    let watch = vec![source_token, recipient_token];
 
     let mut instructions = Vec::new();
     if let (MemoMode::SettlementOnly, Some(settlement_id)) =
@@ -98,7 +120,7 @@ pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, 
         svm.latest_blockhash(),
     );
     let meta = svm
-        .send_transaction(tx)
+        .send_transaction(tx.clone())
         .map_err(|e| format!("svm transaction failed: {e:?}"))?;
     let recovered_memo = recover_settlement_id_from_logs(&meta.logs, executed_memo_bytes.as_deref())?;
 
@@ -158,6 +180,11 @@ pub fn reconstruct_svm_leg(spec: &SvmTransferSpec) -> Result<SvmReconstruction, 
             unverifiable_reason: None,
         },
         backend,
+        transaction: tx,
+        prestate,
+        payer,
+        payer_airdrop_lamports,
+        watch,
     })
 }
 
@@ -367,4 +394,49 @@ fn put_bytes(hasher: &mut Sha256, bytes: &[u8]) {
 
 fn put_address(hasher: &mut Sha256, address: &Address) {
     hasher.update(address.as_ref());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exposed_prestate_replays_the_delivery_amount() {
+        let spec = SvmTransferSpec {
+            source_owner_seed: [0x11; 32],
+            recipient_owner: Address::new_unique(),
+            mint: Address::new_unique(),
+            amount: 25,
+            decimals: 0,
+            source_start_amount: 1_000,
+            recipient_start_amount: 0,
+            recovered_settlement_id: Some("settlement-1".to_string()),
+            memo_mode: MemoMode::SettlementOnly,
+        };
+        let reconstruction = reconstruct_svm_leg(&spec).expect("reconstruct SVM delivery leg");
+        let mut replay = LiteSVM::new();
+        for (address, account) in &reconstruction.prestate {
+            replay
+                .set_account(*address, account.clone())
+                .expect("seed replay prestate");
+        }
+        replay
+            .airdrop(&reconstruction.payer, reconstruction.payer_airdrop_lamports)
+            .expect("fund replay payer");
+
+        let recipient_before = read_token_account(&replay, &reconstruction.watch[1])
+            .expect("read recipient before replay")
+            .amount;
+        replay
+            .send_transaction(reconstruction.transaction.clone())
+            .expect("replay exact transaction");
+        let recipient_after = read_token_account(&replay, &reconstruction.watch[1])
+            .expect("read recipient after replay")
+            .amount;
+
+        assert_eq!(
+            recipient_after - recipient_before,
+            reconstruction.leg.amount.expect("executed leg has an amount")
+        );
+    }
 }
