@@ -13,5 +13,8 @@ pub use evm::{
 };
 pub use leg::{ObservedGood, ReconstructedLeg, Vm};
 pub use reconcile::reconcile;
-pub use svm::{reconstruct_svm_leg, MemoMode, SvmReconstruction, SvmTransferSpec};
+pub use svm::{
+    reconstruct_svm_leg, reconstruct_svm_leg_with_malice, MemoMode, SvmMalice, SvmReconstruction,
+    SvmTransferSpec,
+};
 pub use verdict::{XvmReceipt, XvmVerdict};
