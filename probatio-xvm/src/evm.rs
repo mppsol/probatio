@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
-use intentio_reexec::{execute, AccountPost, AccountState, ReturnSlots, TxRequest};
+use reexec_core::{execute, AccountPost, AccountState, ReturnSlots, TxRequest};
 use probatio_evm::normalize_hex;
 use revm::primitives::{keccak256, Address, U256};
 use sha2::{Digest, Sha256};

@@ -44,7 +44,7 @@ literally what `cargo test` proves.
 
 ## Why it can't be faked
 
-- **Both legs are real re-execution.** The EVM pay-leg runs in `revm` (via `intentio-reexec`) against a
+- **Both legs are real re-execution.** The EVM pay-leg runs in `revm` (via `reexec-core`) against a
   local prestate; the SVM goods-leg runs in `LiteSVM` (real SPL token transfer). No mocks.
 - **The settlement binding is recovered *from execution*, never asserted.** `settlement_id` is read back out
   of the re-executed state (EVM: escrow storage slot written by calldata; SVM: memo recovered from the
