@@ -16,21 +16,28 @@ use tiny_keccak::{Hasher, Keccak};
 const CONTRACT: &str = "0x0000000000000000000000000000000000001000";
 
 fn reexec_manifest() -> String {
-    format!("{}/../../intentio/crates/intentio-reexec/Cargo.toml", env!("CARGO_MANIFEST_DIR"))
+    // A separate checkout can override this without making probatio link the engine.
+    std::env::var("REEXEC_CORE_MANIFEST").unwrap_or_else(|_| {
+        format!("{}/../../reexec-core/Cargo.toml", env!("CARGO_MANIFEST_DIR"))
+    })
 }
 
-/// Locate the server binary; build it if missing. Overridable via REEXEC_SERVER_BIN.
+/// Locate the server binary; override it with REEXEC_SERVER_BIN, or point the source checkout
+/// at a manifest with REEXEC_CORE_MANIFEST.
 fn server_bin() -> String {
     if let Ok(p) = std::env::var("REEXEC_SERVER_BIN") {
         return p;
     }
-    let bin = format!(
-        "{}/../../intentio/crates/intentio-reexec/target/debug/reexec-server",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    let manifest = reexec_manifest();
+    let bin = std::path::Path::new(&manifest)
+        .parent()
+        .expect("reexec-core manifest parent")
+        .join("target/debug/reexec-server")
+        .to_string_lossy()
+        .into_owned();
     if !std::path::Path::new(&bin).exists() {
         let status = Command::new("cargo")
-            .args(["build", "--manifest-path", &reexec_manifest(), "--bin", "reexec-server"])
+            .args(["build", "--manifest-path", &manifest, "--bin", "reexec-server"])
             .status()
             .expect("build reexec-server");
         assert!(status.success(), "reexec-server build failed");
@@ -101,6 +108,28 @@ fn anti_stub_live_roundtrip_matches_golden_and_tracks_input() {
     // Sanity: the golden's decoded storage[0] is the caller-0x11 keccak.
     let canon_val = decode_storage_slot(&live, CONTRACT, "0x0").expect("slot present");
     assert_eq!(normalize_hex(&canon_val), expected_slot_for_caller(addr20(0x11)));
+
+    // Protocol v2 must also be a real child round-trip. This is intentionally built from the
+    // same mutable-storage request rather than a canned response: the server has to execute it.
+    let mut simulate: serde_json::Value = serde_json::from_str(request).expect("canonical request JSON");
+    simulate["command"] = serde_json::json!("simulate");
+    simulate["protocol"] = serde_json::json!(2);
+    simulate["state_source"] = serde_json::json!("inmemory");
+    simulate["execution_policy"] = serde_json::json!("historical_replay");
+    let simulate = client
+        .call_raw(&serde_json::to_string(&simulate).expect("simulate request JSON"))
+        .expect("simulate round-trip");
+    let simulate: serde_json::Value = serde_json::from_str(&simulate).expect("simulate response JSON");
+    assert_eq!(simulate["command"], "simulate");
+    assert_eq!(simulate["protocol"], 2);
+    assert_eq!(simulate["outcome"]["Success"]["returndata"], "0x");
+    let expected_canonical_slot = expected_slot_for_caller(addr20(0x11));
+    assert_eq!(
+        decode_storage_slot(&simulate.to_string(), CONTRACT, "0x0")
+            .map(|value| normalize_hex(&value)),
+        Some(expected_canonical_slot),
+        "simulate must return the live post-state mutation"
+    );
 
     // (2) Varied caller (0x22..): the REAL client tracks the freshly-sent input.
     assert!(

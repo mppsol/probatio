@@ -2,21 +2,21 @@
 
 **Verdict: REWORK**
 
-The design has the right destination, but several key seams are specified too loosely to be safe. Biggest issues: the proposed `execute(prestate, tx)` substrate is not implementable from the current `intentio-reexec` public data model, `aggregate_delta` is incorrectly tied to inner ETH transfers instead of venue state, and "path dep into an excluded crate" does not preserve `intentio-reexec`'s isolated lockfile.
+The design has the right destination, but several key seams are specified too loosely to be safe. Biggest issues: the proposed `execute(prestate, tx)` substrate is not implementable from the current `reexec-core` public data model, `aggregate_delta` is incorrectly tied to inner ETH transfers instead of venue state, and "path dep into an excluded crate" does not preserve `reexec-core`'s isolated lockfile.
 
 ## R1
 
-No: `intentio-reexec` does **not** currently expose enough to build the proposed substrate as written. The good news is that this is still a **public revm API refactor**, not a revm-internals patch.
+No: `reexec-core` does **not** currently expose enough to build the proposed substrate as written. The good news is that this is still a **public revm API refactor**, not a revm-internals patch.
 
 - Current surface is too narrow:
-  - `AccountState` carries only `address`, `balance_wei`, and `code_hex` (`/Users/hiroyusai/src/intentio/crates/intentio-reexec/src/lib.rs:41-48`). There is no nonce and no storage, so any stateful perp / oracle contract is not faithfully representable.
-  - `TxRequest` carries only `caller`, `to`, `value_wei`, and `gas_limit` (`/Users/hiroyusai/src/intentio/crates/intentio-reexec/src/lib.rs:51-61`). There is no calldata, so you cannot invoke venue methods.
-  - `recover_native_eth_legs` only returns `Vec<NativeLeg>` (`/Users/hiroyusai/src/intentio/crates/intentio-reexec/src/lib.rs:118-174`).
+  - `AccountState` carries only `address`, `balance_wei`, and `code_hex` (`/Users/hiroyusai/src/reexec-core/src/lib.rs:41-48`). There is no nonce and no storage, so any stateful perp / oracle contract is not faithfully representable.
+  - `TxRequest` carries only `caller`, `to`, `value_wei`, and `gas_limit` (`/Users/hiroyusai/src/reexec-core/src/lib.rs:51-61`). There is no calldata, so you cannot invoke venue methods.
+  - `recover_native_eth_legs` only returns `Vec<NativeLeg>` (`/Users/hiroyusai/src/reexec-core/src/lib.rs:118-174`).
 - revm 38 already exposes the raw pieces on public API:
   - execution result + finalized state via `transact()` / `replay()` (`~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/revm-handler-18.1.0/src/api.rs:36-77`, `:121-124`, `:187-207`);
   - logs and gas via `ExecutionResult::logs()` / `tx_gas_used()` (`~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/revm-context-interface-17.0.1/src/result.rs:366-402`, `:476-514`);
   - post-state as `EvmState`, which includes account storage (`~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/revm-state-11.0.1/src/types.rs:4-11`, `src/lib.rs:37-47`).
-- A custom inspector is needed only for **inner value transfers** like the current `ValueTransferInspector` (`/Users/hiroyusai/src/intentio/crates/intentio-reexec/src/lib.rs:75-94`), not for `post_state/logs/gas`.
+- A custom inspector is needed only for **inner value transfers** like the current `ValueTransferInspector` (`/Users/hiroyusai/src/reexec-core/src/lib.rs:75-94`), not for `post_state/logs/gas`.
 
 What must change in `lib.rs`:
 
@@ -72,20 +72,20 @@ This should change the proposed `ExecResult` shape: `post_state`, `logs`, `gas` 
 
 ## R5
 
-`probatio-evm` should **not** consume `intentio-reexec` as a normal Cargo path dependency if the goal is to preserve `intentio-reexec`'s isolated lockfile.
+`probatio-evm` should **not** consume `reexec-core` as a normal Cargo path dependency if the goal is to preserve `reexec-core`'s isolated lockfile.
 
-- The isolation invariant in intentio is explicit: `intentio-reexec` is excluded so it keeps its **own lockfile** (`/Users/hiroyusai/src/intentio/Cargo.toml:17-23`, `/Users/hiroyusai/src/intentio/crates/intentio-reexec/Cargo.toml:5`, `:11-13`).
+- The isolation invariant in the engine is explicit: `reexec-core` keeps its **own lockfile** (`/Users/hiroyusai/src/reexec-core/Cargo.toml:5`, `:11-13`).
 - A consumer path-depending on that crate resolves it in the **consumer's** dependency graph and lockfile. Exclusion from the intentio workspace does not protect you there.
 - So `/Users/hiroyusai/src/probatio/STAGE1.5_EVM_REEXEC.md:43-48` is wrong as written: "path dep into an excluded crate" is not enough.
 
 Recommendation:
 
-- If the lockfile boundary is hard, consume `intentio-reexec` over a **process boundary**: separate binary / JSON CLI / RPC-ish adapter built in its own crate with its own `Cargo.lock`.
-- If you are willing to relax "its own lockfile" to "not in the intentio workspace," then a standalone `probatio-evm` crate with its own lockfile can path-depend on `intentio-reexec`, but that is a different invariant than the draft claims.
+- If the lockfile boundary is hard, consume `reexec-core` over a **process boundary**: separate binary / JSON CLI / RPC-ish adapter built in its own crate with its own `Cargo.lock`.
+- If you are willing to relax "its own lockfile," then a standalone `probatio-evm` crate with its own lockfile can path-depend on `reexec-core`, but that is a different invariant than the draft claims.
 
 ## Weakest assumptions
 
-1. `execute(prestate, tx)` is "just extraction" from the current crate. It is not: the public input model lacks storage and calldata (`intentio-reexec/src/lib.rs:41-61`).
+1. `execute(prestate, tx)` is "just extraction" from the current crate. It is not: the public input model lacks storage and calldata (`reexec-core/src/lib.rs:41-61`).
 2. `aggregate_delta` can be derived from inner transfers (`STAGE1.5_EVM_REEXEC.md:75-77`). For a perp, that is the wrong state variable.
 3. The ERC-20 spike is a meaningful parity test against the rdk ref world (`STAGE1.5_EVM_REEXEC.md:93-96`). It is not, because the ref model is position/liquidation-based (`src/world.rs:193-216`).
 4. The cheap-vs-moat split covers "the verifier" broadly (`STAGE1.5_EVM_REEXEC.md:62-64`). It does not cover `NoIntraBlockExposure` (`src/verifier.rs:212-230`).
@@ -98,7 +98,7 @@ Most dangerous is DoD #3: "verdicts + evidence_slots identical across `ref` and 
 Ways it could be secretly stubbed:
 
 1. The `evm` backend could reconstruct snapshots directly from policy intents or from a shadow Rust model, never from revm post-state, and still match `ref`.
-2. Gate A could pass with an `execute()` that only wraps the current toy ETH-forwarding fixture (`intentio-reexec/src/lib.rs:192-236`) and never proves storage mutation / calldata / stateful contract execution.
+2. Gate A could pass with an `execute()` that only wraps the current toy ETH-forwarding fixture (`reexec-core/src/lib.rs:192-236`) and never proves storage mutation / calldata / stateful contract execution.
 3. `PhantomHider` could be "caught" by hardcoding the provisioned account list and summing known positions, without proving the venue decoder actually read EVM state.
 4. A parity suite over only `Honest` at Gate B (`STAGE1.5_EVM_REEXEC.md:85-88`) can miss that the `evm` path never exercised hidden-account or intrablock cases.
 5. An `ExecResult` shaped around `inner_transfers` invites a fake implementation that gets ETH legs right while never supporting the perp-state decoder the verifier actually needs.
@@ -120,7 +120,7 @@ Ways it could be secretly stubbed:
 This is a real rework, not cosmetic. CR2/3/5/7 are genuinely closed in the design. The remaining gaps are narrower: CR1's claimed backward-compatibility is overstated, CR4 still leaves one parity-granularity seam open against `world.rs`'s multi-action block model, and CR6's anti-stub still does not force failure against a sufficiently faithful shadow-Rust backend.
 
 - **CR1 / R1:** **Partially closed.**
-  v2 correctly flips the seam to state-first `execute()` and names the required contract growth in §2 and §3 (`STAGE1.5_EVM_REEXEC.md:28-52`, `:54-67`). It also correctly keeps `recover_native_eth_legs` layered on top. But "`AccountState += nonce/storage`" and "`TxRequest += input`" are not automatically backward-compatible if current tests/callers construct those public structs with literals, as `intentio-reexec` does today (`intentio-reexec/src/lib.rs:41-61`, `:208-226`). This needs one more sentence: backward compatibility requires optional/defaulted fields, builder constructors, or a new v2 request type plus shim, not raw public-field growth alone.
+  v2 correctly flips the seam to state-first `execute()` and names the required contract growth in §2 and §3 (`STAGE1.5_EVM_REEXEC.md:28-52`, `:54-67`). It also correctly keeps `recover_native_eth_legs` layered on top. But "`AccountState += nonce/storage`" and "`TxRequest += input`" are not automatically backward-compatible if current tests/callers construct those public structs with literals, as `reexec-core` does today (`reexec-core/src/lib.rs:41-61`, `:208-226`). This needs one more sentence: backward compatibility requires optional/defaulted fields, builder constructors, or a new v2 request type plus shim, not raw public-field growth alone.
 - **CR3 / R4:** **Closed.**
   v2 fully de-conflates exposure from ETH flow. `ExecResult` is state-first with `inner_transfers` optional in §2 (`STAGE1.5_EVM_REEXEC.md:30-45`), and §5 now defines `aggregate_delta` as the sum of decoded post-state positions across provisioned accounts (`:90-100`). That matches the actual verifier/world contract (`src/world.rs:193-196`, `src/verifier.rs:165-179`).
 - **CR4 / R3:** **Partially closed.**

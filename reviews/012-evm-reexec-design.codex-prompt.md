@@ -7,11 +7,11 @@ READ:
 - /Users/hiroyusai/src/probatio/src/verifier.rs           (Invariant / StateSnapshot / ShortcutReport)
 - /Users/hiroyusai/src/probatio/src/world.rs              (current rdk-driven reference model / episode loop)
 - /Users/hiroyusai/src/probatio/src/policy.rs             (Policy trait, Observation, the cheater policies)
-- /Users/hiroyusai/src/intentio/crates/intentio-reexec/src/lib.rs  (revm engine: execute/recover_native_eth_legs, AccountState/TxRequest/NativeLeg)
-- /Users/hiroyusai/src/intentio/crates/intentio-reexec/Cargo.toml  (revm=38, excluded-workspace/own-lockfile)
+- /Users/hiroyusai/src/reexec-core/src/lib.rs  (revm engine: execute/recover_native_eth_legs, AccountState/TxRequest/NativeLeg)
+- /Users/hiroyusai/src/reexec-core/Cargo.toml  (revm=38, excluded-workspace/own-lockfile)
 
 TASK — answer each concretely, citing file:line:
-- R1: Does intentio-reexec's current revm-38 usage already expose enough to extract a raw
+- R1: Does reexec-core's current revm-38 usage already expose enough to extract a raw
   `execute(prestate, tx) -> {post_state, inner_transfers, logs, gas}` substrate, or does the refactor
   touch revm internals / need a custom inspector? What exactly must change in lib.rs?
 - R2: Stage-1.5b "world" contract: minimal self-authored perp bytecode vs ERC-20+mock-oracle spike.
@@ -20,7 +20,7 @@ TASK — answer each concretely, citing file:line:
   "cheap invariants = archive read, moat invariants = re-execution" split technically sound?
 - R4: Does aggregate_delta / phantom-exposure reconstruction actually require a full inner-call
   inspector, or do post-state balance diffs suffice? This determines the ExecResult shape (§5, §10-R4).
-- R5: Dependency wiring — how should probatio-evm consume intentio-reexec WITHOUT breaking its isolated
+- R5: Dependency wiring — how should probatio-evm consume reexec-core WITHOUT breaking its isolated
   lockfile (alloy/c-kzg pin collision)? Path-dep into an excluded crate? Vendored? Separate build?
 
 Then: list the WEAKEST assumptions in the design and any Definition-of-Done item (§8) that could pass

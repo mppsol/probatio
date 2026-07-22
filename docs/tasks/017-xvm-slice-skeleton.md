@@ -3,7 +3,7 @@
 Author: CC (frame-thin brief). Implementer: **Codex** (frame-thick). Reviewer: **CC** (cross-pass).
 Stage: 0 XVM. Depends on: `STAGE0_XVM.md` (converged, incl. §3 settlement-binding rule),
 `reviews/016-xvm-design-convergence.md` (ADR-016/Q0–Q4 + CC residual P1), `probatio-svm` (SVM leg),
-`intentio-reexec` / `probatio-evm` (EVM leg — wired in a *later* task; step 3 stays stubbed here).
+`reexec-core` / `probatio-evm` (EVM leg — wired in a *later* task; step 3 stays stubbed here).
 
 ## Goal
 
@@ -48,7 +48,7 @@ correct and tested before any real reconstruction is wired.
 
 ## Out of scope
 
-- **Step 3** real EVM pay-leg via `intentio-reexec` on local Reth devnet — next task (EVM leg stays a typed
+- **Step 3** real EVM pay-leg via `reexec-core` on local Reth devnet — next task (EVM leg stays a typed
   synthetic here).
 - **Step 5** `POST` handler + attestor signing — next task.
 - Architecture (B) / on-chain settlement, and any registry-based mandate (Q4 enterprise wave).

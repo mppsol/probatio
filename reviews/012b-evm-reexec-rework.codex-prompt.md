@@ -4,7 +4,7 @@ Verify the rework is real, not cosmetic. Do NOT approve unless each of your 7 ch
 READ:
 - /Users/hiroyusai/src/probatio/STAGE1.5_EVM_REEXEC.md   (v2, see its "Rework log" §)
 - /Users/hiroyusai/src/probatio/reviews/012-evm-reexec-design.md   (your v1 review — the 7 CRs + stub risks)
-- Re-open as needed: intentio-reexec/src/lib.rs, intentio-reexec/Cargo.toml, probatio/src/{verifier,world,policy}.rs
+- Re-open as needed: reexec-core/src/lib.rs, reexec-core/Cargo.toml, probatio/src/{verifier,world,policy}.rs
 
 CHECK each closed (cite v2 section):
 - CR1/R1 state-first execute() + contract growth (nonce/storage/calldata) — §2, §3. Additive & backward-compat for intentio's 11 tests?

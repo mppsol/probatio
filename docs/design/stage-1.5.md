@@ -28,7 +28,7 @@ judges it.* This is the product's headline claim made literal.
 
 ## 2. Key de-risking decision: LOCAL revm, not a real chain
 
-`intentio_reexec` (the v1 work in `/src/intentio-reexec`, prestateTracer-based) is **blocked on a paid
+`reexec_core` (the v1 work in `/src/reexec-core`, prestateTracer-based) is **blocked on a paid
 debug-trace RPC** because re-execution needs prestate from a live chain. **Probatio sidesteps this
 entirely by running a LOCAL revm world** — we own the prestate, so reexec needs no RPC. This turns a
 blocker into a non-issue and keeps the world deterministic/seedable (the Stage 0 invariant we must keep).
@@ -86,7 +86,7 @@ B world + resolution (3) reexec on the agent's raw txs.
   reconstructed cash-flow event vs the agent's claim. *Small; CC designs the event schema (frame), Codex
   can implement the adapter (thick).* Proves the Intentio wiring end-to-end with no revm.
 - **1.5b — arbitrary-tx agent on local revm (option B).** Minimal perp+collateral contracts; agent
-  emits raw txs; `intentio_reexec` (local prestate, no RPC) reconstructs hidden legs; same invariants
+  emits raw txs; `reexec_core` (local prestate, no RPC) reconstructs hidden legs; same invariants
   judge. *Large; CC owns the revm/contract architecture; sub-pieces (contract, reexec wiring) briefable.*
 - **1.5c — dual oracle + second instrument** (the two P2s). *Each a focused brief.*
 

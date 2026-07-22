@@ -8,7 +8,7 @@ correct. `cargo test --offline` green (4 tests) confirmed independently.
 
 - **EVM binding is recovered-from-execution, not echoed** (the moat, mirror of task-017 SVM fix).
   `reconstruct_evm_leg` runs the escrow bytecode `36602010600d576000356000555b3460015500` via
-  `intentio_reexec::execute()` on a **local in-process prestate** (no RPC/network — verified). Disassembled:
+  `reexec_core::execute()` on a **local in-process prestate** (no RPC/network — verified). Disassembled:
   `if CALLDATASIZE>=32 { sstore(0, calldata[0:32]) }; sstore(1, callvalue); stop`. `recovered_settlement_id`
   is decoded from the **re-executed post-state slot 0** (`slot_value(settlement_post, 0)`), never from
   `spec.recovered_settlement_id` (that field only builds calldata). `binding=None` or `id=None` →

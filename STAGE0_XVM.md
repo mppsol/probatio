@@ -3,7 +3,7 @@
 Status: DESIGN v0 (CC frame-thin, 2026-07-10). No code yet — this fixes scope, buyer, verdict model, DoD.
 Depends on: [`STAGE0_DESIGN.md`](./STAGE0_DESIGN.md) (verifier philosophy, invariant layers A/B),
 [`STAGE1.5_EVM_REEXEC.md`](./STAGE1.5_EVM_REEXEC.md) (`probatio-evm` reconstruction substrate),
-`../intentio/crates/intentio-reexec` (revm engine), and the `probatio-svm` (wedge) adapter.
+`../reexec-core` (revm engine), and the `probatio-svm` (wedge) adapter.
 
 Architecture slot: `probatio` (core verifier) → **`probatio-xvm`** binds two adapters —
 `probatio-evm` (EVM leg, moat) + `probatio-svm` (SVM leg, wedge) — into **one atomicity verdict**.
@@ -68,7 +68,7 @@ input: {
         │
    ┌────┴─────────────────────────────┐
    ▼                                  ▼
-[probatio-evm / intentio-reexec]   [probatio-svm]
+[probatio-evm / reexec-core]   [probatio-svm]
   re-execute pay-leg in revm         re-execute goods-leg in LiteSVM
   → actual (from→to, asset, amount)  → actual (to, mint, amount) delivery
   → was the release condition met?   → per spec? no substitution?
@@ -141,7 +141,7 @@ Bundling demand-less primitives does not create demand. Interfaces only, no wiri
   proof of the Tempo payment verifies. This is where zkReceipt (Groth16 wired) becomes the core, but it
   collides with HTLC / solver networks and needs on-chain adoption. Moon-shot, not now.
 - **paid debug RPC** — avoided entirely. Use a **local Reth devnet + LiteSVM** so
-  [[project_intentio_reexec]]'s RPC blocker never applies.
+  [[project_reexec_core]]'s RPC blocker never applies.
 
 ---
 
@@ -166,7 +166,7 @@ evidence."
 
 1. `probatio-xvm` crate skeleton + verdict enum (4 states) + I/O structs. Spec fixed in types, 0 logic.
 2. **SVM leg:** re-execute goods delivery in LiteSVM → `svm_reexec_digest` (reuse `probatio-svm`).
-3. **EVM leg:** re-execute pay-leg via `intentio-reexec` on **local Reth devnet** → `evm_reexec_digest`.
+3. **EVM leg:** re-execute pay-leg via `reexec-core` on **local Reth devnet** → `evm_reexec_digest`.
 4. **XVM core:** reconciliation logic + the 5 test cases ← first point it actually *runs*.
 5. Signed receipt output + one `POST` handler.
 

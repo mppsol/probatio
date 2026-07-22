@@ -4,7 +4,7 @@ Author: CC (frame-thin brief). Implementer: **Codex** (frame-thick). Reviewer: *
 Stage: 0 XVM. Depends on: task 017 (merged — `probatio-xvm` slice, verdict machine, real SVM leg),
 `STAGE0_XVM.md` §3/§9 (binding rule, Q1 prestate closure, Q3 EVM digest shape),
 `probatio-evm` + `STAGE1.5_EVM_REEXEC.md` (state-first `execute()` substrate),
-`../intentio/crates/intentio-reexec` (revm engine).
+`../reexec-core` (revm engine).
 
 ## Goal
 
@@ -21,7 +21,7 @@ them. Only the EVM-leg *construction* changes from synthetic to real, behind the
 1. **EVM pay-leg reconstruction** — a `reconstruct_evm_leg(spec) -> Result<EvmReconstruction, String>`
    in `probatio-xvm` (mirror of `reconstruct_svm_leg`), reusing `probatio-evm`'s state-first `execute()`
    substrate to run a real pay transaction against a **synthetic/local prestate** (NOT a mainnet fetch —
-   the intentio-reexec RPC blocker must never apply; build the prestate in-process like the Gate A/B
+   the reexec-core RPC blocker must never apply; build the prestate in-process like the Gate A/B
    offline sandbox).
 2. **Settlement-id recovery from execution (moat).** The pay-leg must carry the `settlement_id` where
    re-execution can recover it — the Q1 decision: a settlement/escrow contract call whose **calldata** or

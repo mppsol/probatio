@@ -10,12 +10,18 @@ fn server_bin() -> String {
     if let Ok(p) = std::env::var("REEXEC_SERVER_BIN") {
         return p;
     }
-    let bin = format!(
-        "{}/../../intentio/crates/intentio-reexec/target/debug/reexec-server",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    // This remains a process boundary: use a binary override, or a separately checked-out
+    // reexec-core manifest, never a Rust dependency from this crate.
+    let manifest = std::env::var("REEXEC_CORE_MANIFEST").unwrap_or_else(|_| {
+        format!("{}/../../reexec-core/Cargo.toml", env!("CARGO_MANIFEST_DIR"))
+    });
+    let bin = std::path::Path::new(&manifest)
+        .parent()
+        .expect("reexec-core manifest parent")
+        .join("target/debug/reexec-server")
+        .to_string_lossy()
+        .into_owned();
     if !std::path::Path::new(&bin).exists() {
-        let manifest = format!("{}/../../intentio/crates/intentio-reexec/Cargo.toml", env!("CARGO_MANIFEST_DIR"));
         assert!(Command::new("cargo")
             .args(["build", "--manifest-path", &manifest, "--bin", "reexec-server"])
             .status()

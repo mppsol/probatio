@@ -4,7 +4,7 @@
 
 ## 1. return_slots fix
 
-- **FAIL.** The slot-level carry bug is fixed for accounts that already appear in `out.state`: requested untouched slots are backfilled from `prestate_storage` (`/Users/hiroyusai/src/intentio/crates/intentio-reexec/src/lib.rs:325-348`), and the regression test proves that exact case (`/Users/hiroyusai/src/intentio/crates/intentio-reexec/src/lib.rs:541-557`). But `post_state` is still built only by iterating `out.state.iter()` (`/Users/hiroyusai/src/intentio/crates/intentio-reexec/src/lib.rs:326-369`). If a requested account is untouched and omitted from `out.state`, no synthetic `AccountPost` is emitted, so its requested read-set is dropped entirely. The new regression does **not** cover that account-level gap.
+- **FAIL.** The slot-level carry bug is fixed for accounts that already appear in `out.state`: requested untouched slots are backfilled from `prestate_storage` (`/Users/hiroyusai/src/reexec-core/src/lib.rs:325-348`), and the regression test proves that exact case (`/Users/hiroyusai/src/reexec-core/src/lib.rs:541-557`). But `post_state` is still built only by iterating `out.state.iter()` (`/Users/hiroyusai/src/reexec-core/src/lib.rs:326-369`). If a requested account is untouched and omitted from `out.state`, no synthetic `AccountPost` is emitted, so its requested read-set is dropped entirely. The new regression does **not** cover that account-level gap.
 - **Required before merge:** for each `wanted` address absent from `out.state`, synthesize an `AccountPost` from prestate/non-dirty state with storage bounded to requested slots. Add a regression that requests slots from an untouched account and asserts they are echoed with prestate values.
 
 ## 2. MinimalPerp arithmetic parity
@@ -27,16 +27,16 @@
 
 ## Verification
 
-- `cargo test --manifest-path /Users/hiroyusai/src/intentio/crates/intentio-reexec/Cargo.toml` → **6 passed**
+- `cargo test --manifest-path /Users/hiroyusai/src/reexec-core/Cargo.toml` → **6 passed**
 - `cargo test` in `/Users/hiroyusai/src/probatio/probatio-evm` → **4 passed**
 
 ## Impl re-review (v2)
 
 **Verdict: MERGE-WITH-NITS**
 
-- **1. Account-level carry:** **Closed.** `run_evm` now keeps `prestate_meta` alongside `prestate_storage`, and after the `out.state` loop it emits synthetic `AccountPost`s for requested addresses absent from `out.state`, filling requested slots from prestate and defaulting truly-absent slots to `0` (`/Users/hiroyusai/src/intentio/crates/intentio-reexec/src/lib.rs:264-268`, `:373-396`). That closes the specific read-set drop path I flagged. The new regression covers the untouched-account case directly: requested account `D` is never touched, still appears in `post_state`, and returns slot `3 = 77` from prestate (`/Users/hiroyusai/src/intentio/crates/intentio-reexec/src/lib.rs:587-604`). I do not see a remaining requested-account drop path in the current bounded `return_slots` model.
-- **2. Gate B unchanged / still green:** **Closed.** The rest of Gate B remains merge-worthy; probatio-evm still passes parity and anti-stub unchanged (`cargo test` in `/Users/hiroyusai/src/probatio/probatio-evm` → 4 passed). `intentio-reexec` now passes **7** tests (`cargo test --manifest-path /Users/hiroyusai/src/intentio/crates/intentio-reexec/Cargo.toml` → 7 passed).
+- **1. Account-level carry:** **Closed.** `run_evm` now keeps `prestate_meta` alongside `prestate_storage`, and after the `out.state` loop it emits synthetic `AccountPost`s for requested addresses absent from `out.state`, filling requested slots from prestate and defaulting truly-absent slots to `0` (`/Users/hiroyusai/src/reexec-core/src/lib.rs:264-268`, `:373-396`). That closes the specific read-set drop path I flagged. The new regression covers the untouched-account case directly: requested account `D` is never touched, still appears in `post_state`, and returns slot `3 = 77` from prestate (`/Users/hiroyusai/src/reexec-core/src/lib.rs:587-604`). I do not see a remaining requested-account drop path in the current bounded `return_slots` model.
+- **2. Gate B unchanged / still green:** **Closed.** The rest of Gate B remains merge-worthy; probatio-evm still passes parity and anti-stub unchanged (`cargo test` in `/Users/hiroyusai/src/probatio/probatio-evm` → 4 passed). `reexec-core` now passes **7** tests (`cargo test --manifest-path /Users/hiroyusai/src/reexec-core/Cargo.toml` → 7 passed).
 
 **Residual nits**
 
-- The new untouched-account regression proves prestate-slot carry, but it does not also assert the “requested slot absent from prestate resolves to `0`” branch the design called out. The implementation does do that via `unwrap_or(U256::ZERO)` (`/Users/hiroyusai/src/intentio/crates/intentio-reexec/src/lib.rs:382-387`); this is a test-coverage nit, not a merge blocker.
+- The new untouched-account regression proves prestate-slot carry, but it does not also assert the “requested slot absent from prestate resolves to `0`” branch the design called out. The implementation does do that via `unwrap_or(U256::ZERO)` (`/Users/hiroyusai/src/reexec-core/src/lib.rs:382-387`); this is a test-coverage nit, not a merge blocker.

@@ -3,7 +3,7 @@
 Brief author: CC (frame-thin). Reviewer: Codex. Stage 1.5 Mode B (audit).
 Depends on: **Task 015 Gate-D infra**, all confirmed in the seam map (2026-07-15):
 - `execute(prestate, tx, block_env, return_slots, capture_inner) -> Result<ExecResult,String>`
-  (`../intentio/crates/intentio-reexec/src/lib.rs:481-507`); nonce-check disabled, basefee/balance ON.
+  (`../reexec-core/src/lib.rs:481-507`); nonce-check disabled, basefee/balance ON.
 - `ExecResult { post_state, logs, gas_used, inner_transfers }` (`:211-219`); `post_state` storage is
   **bounded to written ∪ requested slots** (`:385-408`) — untouched slots come back only if requested.
 - **`ReturnSlots { address, slots }`** (`:166-172`) — the caller-declared read-set: the mechanism to pull

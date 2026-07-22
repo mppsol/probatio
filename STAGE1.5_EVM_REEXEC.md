@@ -1,12 +1,12 @@
-# Stage 1.5 — probatio-evm: real EVM reconstruction via revm (intentio-reexec)
+# Stage 1.5 — probatio-evm: real EVM reconstruction via revm (reexec-core)
 
 Status: DESIGN v2 (CC frame-thin rework after Codex review 012, 2026-07-09). Verdict on v1 was REWORK;
 this revision applies all 7 change requests in `reviews/012-evm-reexec-design.md`.
-Depends on: STAGE0_DESIGN.md (ref model + verifier), `../intentio/crates/intentio-reexec` (revm engine).
+Depends on: STAGE0_DESIGN.md (ref model + verifier), `../reexec-core` (revm engine).
 
 ## Rework log (from review 012)
 - Substrate is **state-first**, not transfer-first (CR1, CR3, R4).
-- `intentio-reexec` contract must **grow** (nonce+storage on `AccountState`, calldata on `TxRequest`) before a
+- `reexec-core` contract must **grow** (nonce+storage on `AccountState`, calldata on `TxRequest`) before a
   stateful perp backend is credible — it is not "already sufficient" (CR2, R1).
 - `aggregate_delta` = decoded **post-state venue positions**, not inner ETH transfers (CR3, R4).
 - Parity scope stated explicitly: **BASELINE + PhantomExposure first**; `NoIntraBlockExposure` (PROMOTED)
@@ -57,10 +57,10 @@ Two projections consume the same `execute()`:
         └─ probatio-evm → StateSnapshot  (verification; via VenueDecoder over post_state.storage)
 ```
 
-## 3. What must change in intentio-reexec (contract grows — behavior-preserving, NOT zero-edit)
+## 3. What must change in reexec-core (contract grows — behavior-preserving, NOT zero-edit)
 
 Current surface is too narrow for a stateful contract (review R1, cited):
-- `AccountState` has only `address/balance_wei/code_hex` — **no nonce, no storage** (`intentio-reexec/src/lib.rs:41-48`).
+- `AccountState` has only `address/balance_wei/code_hex` — **no nonce, no storage** (`reexec-core/src/lib.rs:41-48`).
 - `TxRequest` has only `caller/to/value_wei/gas_limit` — **no calldata** (`:51-61`).
 
 **Compat mechanism (CR1 — correcting v1's overclaim):** adding public fields to these structs is
@@ -72,7 +72,7 @@ achieved by:
   `.with_nonce(..)` / `.with_storage(..)`; `TxRequest::call(caller, to, value, gas)` + `.with_input(..)` /
   `.with_kind(..)`.
 - Migrate intentio's existing literal construction sites to the builder (a mechanical edit **inside
-  intentio-reexec**, no semantic change). DoD #1 = the original tests stay green (4 pre-existing; 5 total
+  reexec-core**, no semantic change). DoD #1 = the original tests stay green (4 pre-existing; 5 total
   incl. the new `execute` test) with identical `NativeLeg` output.
 
 Required changes:
@@ -85,11 +85,11 @@ Required changes:
 
 ## 4. Isolation: process boundary, NOT path-dep (review R5)
 
-Path-depending on `intentio-reexec` resolves it in **probatio-evm's** lockfile — exclusion from the intentio
+Path-depending on `reexec-core` resolves it in **probatio-evm's** lockfile — exclusion from the intentio
 workspace does **not** protect the pin isolation. And probatio-evm **will** pull `alloy` (RPC, Mode B) — the
 exact `alloy-primitives`/`c-kzg` collision the isolation exists to prevent.
 
-**Default = hard process boundary.** `intentio-reexec` (its own crate, its own `Cargo.lock`) ships a thin
+**Default = hard process boundary.** `reexec-core` (its own crate, its own `Cargo.lock`) ships a thin
 `reexec-server` binary speaking line-delimited **JSON over stdio**: request `{prestate, tx}` → response
 `{post_state, logs, gas, inner_transfers?}`. `probatio-evm` drives it as a **persistent child process**
 (one spawn per run, request/response per tx — not spawn-per-tx). Result: revm's pins never enter
@@ -191,7 +191,7 @@ The moat proof (C) is **entirely offline**. No RPC is paid until A–C pass and 
 ## 10. Naming / public-private (destination)
 - `probatio` = chain-agnostic core → PUBLIC. `probatio-svm` = SVM adapter → PUBLIC (wedge).
 - `probatio-evm` = this adapter (revm reconstruction + later payment-invariant catalog) → open-core / PRIVATE.
-- `intentio-reexec` (expanded) stays its own crate/lockfile; the `reexec-server` JSON schema is the shared contract.
+- `reexec-core` (expanded) stays its own crate/lockfile; the `reexec-server` JSON schema is the shared contract.
 - Core extraction / repo reshape happens when 1.5c is green (seam validated). Until then this lives on a branch;
   probatio-svm stays frozen for Colosseum (2026-09-28).
 

@@ -1,6 +1,6 @@
 //! probatio-evm — EVM reconstruction adapter (Gate A: the seam).
 //!
-//! Drives the `reexec-server` binary (built in intentio-reexec) as a **persistent child process**,
+//! Drives the `reexec-server` binary (built in reexec-core) as a **persistent child process**,
 //! speaking line-delimited JSON over stdio. This crate links **no revm/alloy** — the JSON protocol is
 //! the entire contract, so its lockfile stays clean (isolation invariant, STAGE1.5_EVM_REEXEC.md §4).
 //!

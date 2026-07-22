@@ -11,7 +11,7 @@ hidden internal value flows that logs cannot show, recovered by re-execution.
 `StateSnapshot`.
 
 ```
-        reexec-server (in ../../intentio/crates/intentio-reexec)  ── revm engine, its OWN lockfile
+        reexec-server (in ../../reexec-core)  ── revm engine, its OWN lockfile
                  ▲  JSON over stdio (plain data; no revm types cross)
                  │
         probatio-evm  ── driver + VenueDecoder + reexec-server client
@@ -42,8 +42,8 @@ cargo test                     # Gate A anti-stub, Gate B (Honest parity), Gate 
 python3 tools/test_capture_transform.py   # Gate D capture transform (mock RPC) — 3 tests
 ```
 
-The tests auto-build the `reexec-server` binary from `../../intentio` if absent (override the path with
-`REEXEC_SERVER_BIN`).
+The tests auto-build the `reexec-server` binary from `../../reexec-core` if absent. Override a prebuilt
+binary with `REEXEC_SERVER_BIN`, or point at another checkout with `REEXEC_CORE_MANIFEST`.
 
 ## Gates
 

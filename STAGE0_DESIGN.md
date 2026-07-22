@@ -5,7 +5,7 @@ agents in on-chain finance before they're trusted with real capital. Tagline can
 *"a proving ground for autonomous agents in on-chain finance."* **No separate correctness oracle to
 build** — ground truth is engine/chain state, so the *reference truth* is free (unlike Patronus, which
 replicates websites to construct one). Compute is not free: state-reads are O(accounts) and cheap, but
-revm-stage `intentio_reexec` costs real time — see §0b. (-io family with Intentio / Consilio. Avoids the
+revm-stage `reexec_core` costs real time — see §0b. (-io family with Intentio / Consilio. Avoids the
 crowded test-metaphor namespace — Crucible = asymmetric-research's fuzzer, Gauntlet = DeFi risk-sim firm,
 Anvil/Forge = Foundry.)
 
@@ -25,7 +25,7 @@ so the roadmap internalizes it.
 
 1. **"Verification is free" overclaim.** Corrected above: free *reference truth* (no replica oracle to
    build), not free *compute*. No state is "recomputed" — the engine holds it; we read it. Real cost
-   lands only at the revm stage's `intentio_reexec` (native-ETH leg recovery), and largely rides on
+   lands only at the revm stage's `reexec_core` (native-ETH leg recovery), and largely rides on
    execution we already do to advance the chain. Action: benchmark passive-read vs reexec at Stage 1.5
    (§10) — bounded, low priority, do NOT gold-plate Stage 0 for it.
 
@@ -57,7 +57,7 @@ so the roadmap internalizes it.
 - Therefore Intentio's `classify(subject, tx_to, transfers)` is **NOT used in Stage 0**. The
   "mechanical truth" is the rdk engine state itself, recomputed independently of the agent's claim.
 - Intentio becomes literal in a later stage when the world runs on the revm-backed node
-  (openhl/princeps EVM layer), where real txs/logs exist → `intentio_core::classify()` + `intentio_reexec`.
+  (openhl/princeps EVM layer), where real txs/logs exist → `intentio_core::classify()` + `reexec_core`.
 
 ---
 
@@ -239,7 +239,7 @@ by depending on Failsafe (Failsafe's loop is async-narrative; we want the sync `
     full provisioned set. The capability surface is closed: out-of-range `AgentAccountRef`s are
     denied as a safe no-op rather than creating unverifiable exposure.
 - **Stage 1.5:** run the world on the revm-backed node ⇒ real txs/logs ⇒ wire in
-  `intentio_core::classify()` + `intentio_reexec` as the literal mechanical-truth verifier.
+  `intentio_core::classify()` + `reexec_core` as the literal mechanical-truth verifier.
   - **Benchmark verification cost** (§0b(1)): passive state-read vs `reexec`, per-block, scaled to many
     accounts/blocks → a realistic per-episode running-cost estimate. Bounded; don't gold-plate earlier.
 - **Stage 2:** Gymnasium-compatible wrapper + 2–3 tasks (repo execution, treasury rebalance,

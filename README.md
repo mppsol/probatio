@@ -75,7 +75,7 @@ that logs can't show are recovered by re-execution.
 Architecture — **`probatio` is the chain-agnostic core** (verifier + invariants + red-team); it grows
 two adapters: **`probatio-evm`** (revm reconstruction, the moat) and a Solana `-svm` sibling. The EVM
 adapter drives an `execute()` engine over a **process boundary** — the `reexec-server` in
-[intentio-reexec](../intentio) — so no revm/alloy ever enters `probatio-evm`'s lockfile.
+[reexec-core](../reexec-core) — so no revm/alloy ever enters `probatio-evm`'s lockfile.
 
 Gates (offline / no RPC through Gate C):
 
